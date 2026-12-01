@@ -42,7 +42,7 @@ export default function ProductCard({ product }: { product: Product }) {
             {product.name}
           </h3>
         </Link>
-        <p className="text-xs text-brand-400">{product.unit}</p>
+        {product.category !== "gio-qua-tet" && <p className="text-xs text-brand-400">{product.unit}</p>}
         <div className="mt-auto flex items-center justify-between gap-2 pt-2">
           <span className="text-base font-bold text-brand-700 sm:text-lg">{formatVND(product.price)}</span>
           <button

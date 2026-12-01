@@ -89,8 +89,50 @@ body {
   }
 }
 
+.tet-tree {
+  opacity: 0.95;
+}
+
+.tet-limb {
+  transform-box: view-box;
+  transform-origin: 75px 260px;
+  animation: tet-sway 5s ease-in-out infinite alternate;
+}
+
+.tet-flower {
+  animation: tet-bloom 3.6s ease-in-out infinite alternate;
+}
+
+@keyframes tet-sway {
+  from {
+    transform: rotate(-1.8deg);
+  }
+  to {
+    transform: rotate(2.2deg);
+  }
+}
+
+@keyframes tet-bloom {
+  from {
+    transform: scale(0.88) rotate(-8deg);
+  }
+  to {
+    transform: scale(1.12) rotate(8deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tet-petal {
     display: none;
   }
+
+  .tet-limb,
+  .tet-flower {
+    animation: none;
+  }
+}
+
+/* Gốc cây mờ dần để không bị cắt ngang. */
+.tet-tree-fade {
+  mask-image: linear-gradient(to bottom, #000 70%, transparent 98%);
 }

@@ -107,7 +107,7 @@ export default function ProductDetailPage() {
             {CATEGORY_LABELS[product.category]}
           </span>
           <h1 className="mt-3 text-2xl font-bold text-brand-800">{product.name}</h1>
-          <p className="mt-1 text-brand-400">{product.unit}</p>
+          {product.category !== "gio-qua-tet" && <p className="mt-1 text-brand-400">{product.unit}</p>}
           <p className="mt-4 text-3xl font-extrabold text-brand-700">{formatVND(product.price)}</p>
           <p className="mt-4 whitespace-pre-line text-brand-700">{product.description}</p>
 
