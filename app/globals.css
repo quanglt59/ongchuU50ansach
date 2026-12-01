@@ -66,9 +66,51 @@ body {
   background: radial-gradient(circle at 50% 0%, #d4232a 0%, #9f1016 45%, #560409 100%);
 }
 
+/* Chữ vàng có vệt sáng lướt qua. */
 .tet-title {
-  color: #ffd977;
-  text-shadow: 0 3px 0 #560409, 0 0 24px rgba(255, 212, 92, 0.45);
+  padding: 0.12em 0;
+  color: transparent;
+  background: linear-gradient(105deg, #ffd977 42%, #ffffff 50%, #ffd977 58%) 100% 0 / 300% 100%;
+  background-clip: text;
+  filter: drop-shadow(0 3px 0 #560409) drop-shadow(0 0 14px rgba(255, 212, 92, 0.45));
+  animation: tet-shine 4.5s ease-in-out infinite;
+}
+
+@keyframes tet-shine {
+  0% {
+    background-position: 100% 0;
+  }
+  45%,
+  100% {
+    background-position: 0 0;
+  }
+}
+
+.tet-lantern {
+  transform-origin: 50% 0;
+  animation: tet-swing 2.8s ease-in-out infinite alternate;
+}
+
+@keyframes tet-swing {
+  from {
+    transform: rotate(-7deg);
+  }
+  to {
+    transform: rotate(7deg);
+  }
+}
+
+.tet-cake {
+  animation: tet-nudge 4s ease-in-out infinite alternate;
+}
+
+@keyframes tet-nudge {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-5px);
+  }
 }
 
 .tet-petal {
@@ -127,7 +169,10 @@ body {
   }
 
   .tet-limb,
-  .tet-flower {
+  .tet-flower,
+  .tet-title,
+  .tet-lantern,
+  .tet-cake {
     animation: none;
   }
 }

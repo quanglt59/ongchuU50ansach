@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Gift, Phone } from "lucide-react";
 import Blossoms from "./Blossoms";
+import TetDecor from "./TetDecor";
 import TetTrees from "./TetTrees";
 import TetCard from "./TetCard";
 import { daysUntilTet, TET_NAME } from "@/lib/tet";
@@ -21,8 +22,9 @@ export default function TetSection({ baskets, isSample, preview = false }: Props
   return (
     <section className="tet-bg relative overflow-hidden border-b-4 border-gold-400 text-cream-50">
       <TetTrees />
+      <TetDecor />
       <Blossoms />
-      <div className="relative mx-auto max-w-6xl px-4 pb-10 pt-32 text-center sm:px-6 sm:pb-14 sm:pt-32 lg:pt-14">
+      <div className="relative mx-auto max-w-6xl px-4 pb-10 pt-32 text-center sm:px-6 sm:pb-32 xl:pb-24 sm:pt-32 lg:pt-14">
         <p className="text-sm font-bold uppercase tracking-[0.2em] text-gold-400">
           🧧 Chào {TET_NAME} 🧧
         </p>
