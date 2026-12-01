@@ -98,11 +98,6 @@ export default function OrderTable() {
                   <p className="text-sm text-brand-500">
                     {order.customer.phone} · {new Date(order.createdAt).toLocaleString("vi-VN")}
                   </p>
-                  {order.deliverAt && (
-                    <p className="text-sm font-semibold text-amber-700">
-                      Hẹn giao: {new Date(order.deliverAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}
-                    </p>
-                  )}
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="font-bold text-brand-700">{formatVND(order.total)}</span>
