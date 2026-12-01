@@ -20,7 +20,16 @@ const schema = z.object({
     .regex(/^(0|\+84)(\d){9,10}$/, "Số điện thoại không hợp lệ"),
   detail: z.string().trim().min(3, "Vui lòng nhập số nhà, đường/thôn xóm"),
   note: z.string().trim().optional(),
+  deliverAt: z
+    .string()
+    .optional()
+    .refine((v) => !v || toVietnamTime(v) > Date.now(), "Ngày giờ giao phải ở trong tương lai"),
 });
+
+/** Giá trị của ô datetime-local được hiểu là giờ Việt Nam. */
+function toVietnamTime(value: string): number {
+  return new Date(`${value}:00+07:00`).getTime();
+}
 
 type FormValues = z.infer<typeof schema>;
 
@@ -87,6 +96,8 @@ export default function CheckoutPage() {
           note: values.note,
         },
         total: totalPrice,
+        // Firestore không nhận giá trị undefined nên chỉ thêm khi khách có hẹn.
+        ...(values.deliverAt ? { deliverAt: toVietnamTime(values.deliverAt) } : {}),
       });
       clear();
       router.push(`/dat-hang/thanh-cong?id=${orderId}`);
@@ -182,6 +193,14 @@ export default function CheckoutPage() {
               {...register("detail")}
               className="w-full rounded-lg border border-brand-200 bg-white px-4 py-2.5 outline-none focus:border-brand-500"
               placeholder="Số nhà, tên đường/thôn xóm"
+            />
+          </Field>
+
+          <Field label="Hẹn ngày giờ giao (để trống nếu muốn nhận sớm)" error={errors.deliverAt?.message}>
+            <input
+              type="datetime-local"
+              {...register("deliverAt")}
+              className="w-full rounded-lg border border-brand-200 bg-white px-4 py-2.5 outline-none focus:border-brand-500"
             />
           </Field>
 

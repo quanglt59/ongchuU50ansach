@@ -26,6 +26,7 @@ function toOrder(id: string, data: Record<string, unknown>): Order {
     total: Number(data.total ?? 0),
     status: (data.status as OrderStatus) ?? "pending",
     createdAt: Number(data.createdAt ?? 0),
+    deliverAt: data.deliverAt ? Number(data.deliverAt) : undefined,
   };
 }
 

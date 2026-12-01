@@ -80,6 +80,8 @@ export interface Order {
   total: number;
   status: OrderStatus;
   createdAt: number;
+  /** Thời điểm khách hẹn giao (ms). Không có nghĩa là giao sớm nhất có thể. */
+  deliverAt?: number;
 }
 
 export type NewOrder = Omit<Order, "id" | "createdAt" | "status">;
