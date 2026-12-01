@@ -27,7 +27,7 @@ export default function Footer() {
             <ul className="mt-3 flex flex-col gap-2 text-sm">
               {categories.map((key) => (
                 <li key={key}>
-                  <Link href={`/san-pham?category=${key}`} className="text-brand-200 hover:text-cream-50 hover:underline">
+                  <Link href={key === "gio-qua-tet" ? "/gio-qua-tet" : `/san-pham?category=${key}`} className="text-brand-200 hover:text-cream-50 hover:underline">
                     {CATEGORY_LABELS[key]}
                   </Link>
                 </li>

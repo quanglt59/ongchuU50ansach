@@ -1,4 +1,5 @@
 export type ProductCategory =
+  | "gio-qua-tet"
   | "do-kho"
   | "do-tuoi"
   | "men-cay"
@@ -7,6 +8,7 @@ export type ProductCategory =
   | "khac";
 
 export const CATEGORY_LABELS: Record<ProductCategory, string> = {
+  "gio-qua-tet": "Giỏ quà Tết",
   "do-kho": "Đồ khô, đặc sản",
   "do-tuoi": "Đồ tươi",
   "men-cay": "Men cay",

@@ -6,6 +6,8 @@ import PatternStrip from "@/components/PatternStrip";
 import { CategoryIcon } from "@/lib/category-icons";
 import { isFirebaseConfigured } from "@/lib/firebase";
 import { getVisibleProducts } from "@/lib/products";
+import TetSection from "@/components/tet/TetSection";
+import { loadTetBaskets } from "@/lib/tet";
 import { CATEGORY_LABELS, type ProductCategory } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -14,17 +16,20 @@ async function loadFeatured() {
   if (!isFirebaseConfigured) return [];
   try {
     const products = await getVisibleProducts();
-    return products.slice(0, 10);
+    // Giỏ quà Tết đã có khu riêng ở đầu trang.
+    return products.filter((p) => p.category !== "gio-qua-tet").slice(0, 10);
   } catch {
     return [];
   }
 }
 
 export default async function Home() {
-  const featured = await loadFeatured();
+  const [featured, tet] = await Promise.all([loadFeatured(), loadTetBaskets()]);
 
   return (
     <div>
+      <TetSection baskets={tet.baskets} isSample={tet.isSample} preview />
+
       <section className="relative overflow-hidden text-cream-50">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -117,7 +122,7 @@ export default async function Home() {
             Danh mục sản phẩm
           </h2>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-6">
-            {(Object.keys(CATEGORY_LABELS) as ProductCategory[]).map((key) => (
+            {(Object.keys(CATEGORY_LABELS) as ProductCategory[]).filter((key) => key !== "gio-qua-tet").map((key) => (
               <Link
                 key={key}
                 href={`/san-pham?category=${key}`}

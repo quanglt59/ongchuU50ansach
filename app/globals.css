@@ -54,3 +54,43 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
 }
+
+/* ---------- Giỏ quà Tết ---------- */
+@theme {
+  --color-tet-700: #c4161c;
+  --color-tet-800: #8f0e14;
+  --color-tet-900: #560409;
+}
+
+.tet-bg {
+  background: radial-gradient(circle at 50% 0%, #d4232a 0%, #9f1016 45%, #560409 100%);
+}
+
+.tet-title {
+  color: #ffd977;
+  text-shadow: 0 3px 0 #560409, 0 0 24px rgba(255, 212, 92, 0.45);
+}
+
+.tet-petal {
+  position: absolute;
+  top: -2rem;
+  opacity: 0.75;
+  animation: tet-fall linear infinite;
+}
+
+@keyframes tet-fall {
+  from {
+    top: -2rem;
+    transform: translateX(0) rotate(0deg);
+  }
+  to {
+    top: 100%;
+    transform: translateX(3rem) rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tet-petal {
+    display: none;
+  }
+}

@@ -1,0 +1,8 @@
+[
+  { "key": "an-khang", "name": "Giỏ quà An Khang", "description": "Măng khô Tây Bắc, mộc nhĩ rừng, hạt mắc khén và mật ong rừng. Món quà nhỏ gọn, ấm áp gửi người thân.", "price": 450000, "unit": "giỏ" },
+  { "key": "phu-quy", "name": "Giỏ quà Phú Quý", "description": "Lạp xưởng gác bếp, măng khô, mộc nhĩ rừng, rượu táo mèo và hạt dổi. Đủ vị cho mâm cơm ngày Tết.", "price": 750000, "unit": "giỏ" },
+  { "key": "loc-xuan", "name": "Giỏ quà Lộc Xuân", "description": "Thịt trâu gác bếp, lạp xưởng, rượu ngô Bắc Hà, mật ong rừng và gia vị chẩm chéo.", "price": 990000, "unit": "giỏ" },
+  { "key": "thinh-vuong", "name": "Giỏ quà Thịnh Vượng", "description": "Thịt trâu gác bếp, thịt lợn gác bếp, rượu Shan Lùng, mật ong rừng và trà Shan tuyết.", "price": 1450000, "unit": "giỏ" },
+  { "key": "dai-cat", "name": "Giỏ quà Đại Cát", "description": "Bộ đặc sản thượng hạng: thịt trâu, lạp xưởng, rượu Shan Lùng, rượu táo mèo, mật ong, trà Shan tuyết. Hợp biếu đối tác.", "price": 2200000, "unit": "giỏ" },
+  { "key": "sum-vay", "name": "Hộp quà Sum Vầy", "description": "Hộp quà đồ khô gọn nhẹ: măng, mộc nhĩ, tinh bột nghệ và gia vị Tây Bắc.", "price": 350000, "unit": "hộp" }
+]

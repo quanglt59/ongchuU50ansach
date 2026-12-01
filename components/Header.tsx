@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ShoppingCart, Menu, X, Phone, MapPin } from "lucide-react";
+import { ShoppingCart, Menu, X, Phone, MapPin, Gift } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
 
 const NAV_LINKS = [
   { href: "/", label: "Trang chủ" },
+  { href: "/gio-qua-tet", label: "Giỏ quà Tết", highlight: true },
   { href: "/san-pham", label: "Sản phẩm" },
   { href: "/lien-he", label: "Liên hệ" },
 ];
@@ -54,8 +55,13 @@ export default function Header() {
             <Link
               key={link.href}
               href={link.href}
-              className="whitespace-nowrap text-sm font-medium text-brand-800 hover:text-brand-600"
+              className={
+                link.highlight
+                  ? "flex items-center gap-1.5 whitespace-nowrap rounded-full bg-tet-700 px-4 py-2 text-sm font-bold text-gold-400 shadow-md ring-2 ring-gold-400 hover:bg-tet-800"
+                  : "whitespace-nowrap text-sm font-medium text-brand-800 hover:text-brand-600"
+              }
             >
+              {link.highlight && <Gift size={16} className="animate-bounce motion-reduce:animate-none" />}
               {link.label}
             </Link>
           ))}
@@ -83,6 +89,16 @@ export default function Header() {
           </button>
         </div>
       </div>
+
+      {/* Trên điện thoại menu bị ẩn nên cần dải riêng để mục Tết luôn nhìn thấy. */}
+      <Link
+        href="/gio-qua-tet"
+        onClick={() => setOpen(false)}
+        className="flex items-center justify-center gap-2 bg-tet-700 px-4 py-2 text-sm font-bold text-gold-400 md:hidden"
+      >
+        <Gift size={16} />
+        Giỏ quà Tết 2027 — Xem ngay →
+      </Link>
 
       {open && (
         <nav className="flex flex-col gap-1 border-t border-brand-200 bg-cream-50 px-4 py-2 md:hidden">

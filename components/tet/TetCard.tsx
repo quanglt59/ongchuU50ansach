@@ -1,0 +1,73 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Check, Phone, ShoppingCart } from "lucide-react";
+import { useCart } from "@/lib/cart-context";
+import { formatVND } from "@/lib/format";
+import type { Product } from "@/lib/types";
+
+const BUTTON_CLASS =
+  "mt-3 flex w-full items-center justify-center gap-2 rounded-full bg-tet-700 px-3 py-2.5 text-sm font-bold text-cream-50 transition hover:bg-tet-800";
+
+export default function TetCard({ product, isSample }: { product: Product; isSample: boolean }) {
+  const { addItem } = useCart();
+  const [added, setAdded] = useState(false);
+  const outOfStock = product.stock <= 0;
+  const thumbnail = product.imageUrls[0];
+  const href = `/san-pham/${product.id}`;
+
+  const image = thumbnail ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={thumbnail}
+      alt={product.name}
+      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+    />
+  ) : (
+    <div className="flex h-full w-full items-center justify-center text-tet-700">Chưa có ảnh</div>
+  );
+
+  function handleAdd() {
+    addItem(product);
+    setAdded(true);
+    setTimeout(() => setAdded(false), 1200);
+  }
+
+  return (
+    <div className="group relative flex flex-col overflow-hidden rounded-2xl border-2 border-gold-400 bg-cream-50 text-left shadow-lg transition hover:-translate-y-1 hover:shadow-2xl">
+      <span className="absolute left-3 top-3 z-10 rounded-full bg-gold-400 px-3 py-1 text-xs font-extrabold text-tet-900 shadow">
+        {isSample ? "Mẫu tham khảo" : "Quà Tết"}
+      </span>
+      {isSample ? (
+        <div className="aspect-square overflow-hidden">{image}</div>
+      ) : (
+        <Link href={href} className="block aspect-square overflow-hidden">
+          {image}
+        </Link>
+      )}
+      <div className="flex flex-1 flex-col p-4">
+        <h3 className="font-bold text-tet-800">
+          {isSample ? product.name : <Link href={href}>{product.name}</Link>}
+        </h3>
+        <p className="mt-1 line-clamp-2 text-sm text-brand-700">{product.description}</p>
+        <p className="mt-auto pt-3 text-xl font-extrabold text-tet-700">{formatVND(product.price)}</p>
+        {isSample ? (
+          <a href="tel:0565885555" className={BUTTON_CLASS}>
+            <Phone size={16} />
+            Gọi tư vấn
+          </a>
+        ) : (
+          <button
+            onClick={handleAdd}
+            disabled={outOfStock}
+            className={`${BUTTON_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}
+          >
+            {added ? <Check size={16} /> : <ShoppingCart size={16} />}
+            {outOfStock ? "Tạm hết hàng" : added ? "Đã thêm" : "Thêm vào giỏ"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
