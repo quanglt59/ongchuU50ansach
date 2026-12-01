@@ -94,7 +94,7 @@ export default function Header() {
       <Link
         href="/gio-qua-tet"
         onClick={() => setOpen(false)}
-        className="flex items-center justify-center gap-2 bg-tet-700 px-4 py-2 text-sm font-bold text-gold-400 md:hidden"
+        className="flex items-center justify-center gap-2 bg-tet-700 px-4 py-1.5 text-xs font-bold text-gold-400 md:hidden"
       >
         <Gift size={16} />
         Giỏ quà Tết 2027 — Xem ngay →
@@ -106,9 +106,14 @@ export default function Header() {
             <Link
               key={link.href}
               href={link.href}
-              className="rounded-md px-2 py-2 text-sm font-medium text-brand-800 hover:bg-brand-50"
+              className={
+                link.highlight
+                  ? "flex items-center gap-2 rounded-md bg-tet-700 px-2 py-2.5 text-sm font-bold text-gold-400"
+                  : "rounded-md px-2 py-2.5 text-sm font-medium text-brand-800 hover:bg-brand-50"
+              }
               onClick={() => setOpen(false)}
             >
+              {link.highlight && <Gift size={16} />}
               {link.label}
             </Link>
           ))}

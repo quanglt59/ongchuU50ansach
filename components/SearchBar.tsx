@@ -16,7 +16,7 @@ export default function SearchBar({ value, onChange }: Props) {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="Tìm sản phẩm..."
-        className="w-full rounded-full border border-brand-200 bg-cream-50 py-2 pl-10 pr-4 text-sm text-brand-800 outline-none focus:border-brand-500"
+        className="w-full rounded-full border border-brand-200 bg-cream-50 py-2 pl-10 pr-4 text-base text-brand-800 sm:text-sm outline-none focus:border-brand-500"
       />
     </div>
   );

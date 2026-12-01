@@ -13,7 +13,7 @@ export default function CategoryFilter({ value, onChange }: Props) {
   const categories = Object.keys(CATEGORY_LABELS) as ProductCategory[];
 
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 *:shrink-0 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
       <button
         onClick={() => onChange("tat-ca")}
         className={`flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-medium transition ${

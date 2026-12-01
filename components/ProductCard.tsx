@@ -36,20 +36,20 @@ export default function ProductCard({ product }: { product: Product }) {
           </div>
         )}
       </Link>
-      <div className="flex flex-1 flex-col gap-1 p-4">
+      <div className="flex flex-1 flex-col gap-1 p-3 sm:p-4">
         <Link href={`/san-pham/${product.id}`}>
           <h3 className="line-clamp-2 font-semibold text-brand-800 hover:text-brand-600">
             {product.name}
           </h3>
         </Link>
         <p className="text-xs text-brand-400">{product.unit}</p>
-        <div className="mt-auto flex items-center justify-between pt-2">
-          <span className="text-lg font-bold text-brand-700">{formatVND(product.price)}</span>
+        <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+          <span className="text-base font-bold text-brand-700 sm:text-lg">{formatVND(product.price)}</span>
           <button
             onClick={handleAdd}
             disabled={outOfStock}
             aria-label="Thêm vào giỏ hàng"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-700 text-cream-50 transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-brand-200"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-700 text-cream-50 transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-brand-200"
           >
             {added ? <Check size={18} /> : <Plus size={18} />}
           </button>

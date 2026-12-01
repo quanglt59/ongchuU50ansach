@@ -69,7 +69,7 @@ export default function ContactPage() {
       </p>
 
       <div className="grid gap-8 lg:grid-cols-2">
-        <div className="flex flex-col gap-8">
+        <div className="flex min-w-0 flex-col gap-8">
           <div className="rounded-2xl border border-brand-100 bg-cream-50 p-6 shadow-sm sm:p-8">
             <h2 className="mb-4 text-lg font-bold text-brand-800">
               Cửa hàng Ông Chú U50 Ăn Sạch
@@ -97,7 +97,7 @@ export default function ContactPage() {
               {CONTACT_EMAIL && (
                 <div className="flex items-start gap-3">
                   <Mail size={18} className="mt-0.5 shrink-0 text-brand-600" />
-                  <a href={`mailto:${CONTACT_EMAIL}`} className="text-brand-700 hover:underline">
+                  <a href={`mailto:${CONTACT_EMAIL}`} className="min-w-0 break-all text-[13px] text-brand-700 sm:text-sm hover:underline">
                     {CONTACT_EMAIL}
                   </a>
                 </div>

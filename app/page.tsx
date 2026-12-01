@@ -40,7 +40,7 @@ export default async function Home() {
         />
         <div className="absolute inset-0 bg-gradient-to-r from-brand-900/95 via-brand-900/75 to-brand-800/30" />
 
-        <div className="relative mx-auto flex min-h-[960px] max-w-6xl flex-col justify-center gap-5 px-4 py-16 sm:min-h-[900px] sm:px-6 sm:py-20">
+        <div className="relative mx-auto flex min-h-[520px] max-w-6xl flex-col justify-center gap-5 px-4 py-16 sm:min-h-[900px] sm:px-6 sm:py-20">
           <span className="w-fit rounded-full bg-gold-500/20 px-3 py-1 text-xs font-semibold text-gold-400">
             Mang hương vị núi rừng Tây Bắc đến bàn ăn Hà Nội
           </span>
@@ -51,16 +51,16 @@ export default async function Home() {
             Rau củ, trái cây, gạo và đặc sản vùng cao Tây Bắc — chọn lọc kỹ càng, giao tận tay,
             vì một bữa ăn sạch cho gia đình bạn.
           </p>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <Link
               href="/san-pham"
-              className="rounded-full bg-gold-500 px-6 py-3 font-semibold text-brand-900 hover:bg-gold-400"
+              className="whitespace-nowrap rounded-full bg-gold-500 px-6 py-3 font-semibold text-brand-900 hover:bg-gold-400"
             >
               Xem sản phẩm
             </Link>
             <a
               href="tel:0565885555"
-              className="rounded-full border border-cream-50/40 px-6 py-3 font-semibold hover:bg-cream-50/10"
+              className="whitespace-nowrap rounded-full border border-cream-50/40 px-6 py-3 font-semibold hover:bg-cream-50/10"
             >
               Gọi đặt hàng
             </a>

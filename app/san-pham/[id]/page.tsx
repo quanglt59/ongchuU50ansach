@@ -99,7 +99,7 @@ export default function ProductDetailPage() {
           {product.stock <= 0 ? (
             <p className="mt-6 font-semibold text-red-600">Tạm hết hàng</p>
           ) : (
-            <div className="mt-6 flex items-center gap-4">
+            <div className="mt-6 flex flex-wrap items-center gap-3 sm:gap-4">
               <div className="flex items-center rounded-full border border-brand-200">
                 <button
                   onClick={() => setQty((q) => Math.max(1, q - 1))}
@@ -122,7 +122,7 @@ export default function ProductDetailPage() {
                   addItem(product, qty);
                   router.push("/gio-hang");
                 }}
-                className="flex items-center gap-2 rounded-full bg-brand-700 px-6 py-3 font-semibold text-cream-50 hover:bg-brand-600"
+                className="flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand-700 px-4 py-3 font-semibold text-cream-50 hover:bg-brand-600 sm:flex-none sm:px-6"
               >
                 <ShoppingCart size={18} />
                 Thêm vào giỏ hàng

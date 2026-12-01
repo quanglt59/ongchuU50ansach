@@ -30,7 +30,7 @@ export default function CartPage() {
         {items.map((item) => (
           <div
             key={item.productId}
-            className="flex items-center gap-4 rounded-xl border border-brand-100 bg-cream-50 p-4"
+            className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-brand-100 bg-cream-50 p-4 sm:flex-nowrap"
           >
             <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-brand-50">
               {item.imageUrl ? (
@@ -38,12 +38,12 @@ export default function CartPage() {
                 <img src={item.imageUrl} alt={item.name} className="h-full w-full object-cover" />
               ) : null}
             </div>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1 basis-[calc(100%-5rem)] sm:basis-0">
               <p className="font-semibold text-brand-800">{item.name}</p>
               <p className="text-sm text-brand-400">{item.unit}</p>
               <p className="font-semibold text-brand-700">{formatVND(item.price)}</p>
             </div>
-            <div className="flex items-center rounded-full border border-brand-200">
+            <div className="ml-auto flex items-center rounded-full border border-brand-200 sm:ml-0">
               <button
                 onClick={() => setQty(item.productId, item.qty - 1)}
                 className="p-2 text-brand-700"

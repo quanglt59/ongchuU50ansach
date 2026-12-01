@@ -33,9 +33,9 @@ export default function TetSection({ baskets, isSample, preview = false }: Props
         </p>
 
         {days > 0 && (
-          <p className="mt-5 inline-block rounded-full border border-gold-400 bg-tet-900/60 px-5 py-2 font-semibold">
+          <p className="mt-5 inline-block text-balance rounded-2xl border border-gold-400 bg-tet-900/60 px-4 py-2 text-sm font-semibold sm:rounded-full sm:px-5 sm:text-base">
             Còn <span className="text-2xl font-extrabold text-gold-400">{days}</span> ngày nữa đến Tết
-            — đặt sớm để giao kịp!
+            <span className="block sm:inline"> — đặt sớm để giao kịp!</span>
           </p>
         )}
 
@@ -65,10 +65,12 @@ export default function TetSection({ baskets, isSample, preview = false }: Props
           )}
           <a
             href="tel:0565885555"
-            className="flex items-center gap-2 rounded-full border border-cream-50/60 px-7 py-3 font-semibold hover:bg-cream-50/10"
+            className="flex items-center gap-2 rounded-full border border-cream-50/60 px-5 py-3 text-sm font-semibold sm:px-7 sm:text-base hover:bg-cream-50/10"
           >
             <Phone size={18} />
-            Đặt giỏ theo yêu cầu: 0565.88.5555
+            <span>
+              Đặt giỏ theo yêu cầu: <span className="whitespace-nowrap">0565.88.5555</span>
+            </span>
           </a>
         </div>
       </div>
