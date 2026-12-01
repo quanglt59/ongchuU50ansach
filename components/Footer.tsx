@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MapPin, Phone } from "lucide-react";
 import PatternStrip from "./PatternStrip";
+import { MAP_LINK, STORE_ADDRESS } from "@/lib/store";
 import { CATEGORY_LABELS, type ProductCategory } from "@/lib/types";
 
 export default function Footer() {
@@ -51,7 +52,10 @@ export default function Footer() {
             </div>
             <div className="mt-2 flex items-start gap-2 text-sm">
               <MapPin size={16} className="mt-0.5 shrink-0" />
-              <span>LK140-DV04, Đìa Lão, Kiến Hưng, Hà Đông, Hà Nội</span>
+              <a href={MAP_LINK} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                {STORE_ADDRESS}
+                <span className="mt-1 block font-semibold text-gold-400">Xem trên Google Maps →</span>
+              </a>
             </div>
           </div>
 

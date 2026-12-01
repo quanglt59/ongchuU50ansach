@@ -28,6 +28,8 @@ export interface Product {
   id: string;
   name: string;
   description: string;
+  /** Giỏ quà Tết gồm những gì, mỗi phần tử là một món. */
+  contents?: string[];
   price: number;
   unit: string;
   category: ProductCategory;

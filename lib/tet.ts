@@ -12,14 +12,15 @@ export function daysUntilTet(now = Date.now()): number {
 }
 
 // Giỏ quà mẫu: chỉ để trưng bày khi chưa có giỏ quà thật nào, không cho đặt mua.
-const SAMPLE_TET_BASKETS: Product[] = samples.map((s) => ({
+export const SAMPLE_TET_BASKETS: Product[] = samples.map((s) => ({
   id: `mau-${s.key}`,
   name: s.name,
   description: s.description,
+  contents: s.contents,
   price: s.price,
   unit: s.unit,
   category: "gio-qua-tet",
-  imageUrls: [`/tet/${s.key}.svg`],
+  imageUrls: [`/tet/${s.key}.svg`, "/tet/anh-2.svg", "/tet/anh-3.svg", "/tet/anh-4.svg"],
   stock: 0,
   isVisible: true,
   createdAt: 0,

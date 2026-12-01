@@ -19,6 +19,7 @@ export default function ProductForm({ product }: { product?: Product }) {
 
   const [name, setName] = useState(product?.name ?? "");
   const [description, setDescription] = useState(product?.description ?? "");
+  const [contents, setContents] = useState((product?.contents ?? []).join("\n"));
   const [price, setPrice] = useState(product?.price?.toString() ?? "");
   const [unit, setUnit] = useState(product?.unit ?? "kg");
   const [category, setCategory] = useState<ProductCategory>(product?.category ?? "rau");
@@ -79,6 +80,7 @@ export default function ProductForm({ product }: { product?: Product }) {
       const data: NewProduct = {
         name: name.trim(),
         description: description.trim(),
+        contents: contents.split("\n").map((line) => line.trim()).filter(Boolean),
         price: Number(price) || 0,
         unit: unit.trim(),
         category,
@@ -122,6 +124,19 @@ export default function ProductForm({ product }: { product?: Product }) {
           className="rounded-lg border border-brand-200 bg-cream-50 px-3 py-2 outline-none focus:border-brand-500"
         />
       </label>
+
+      {category === "gio-qua-tet" && (
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-brand-800">Giỏ quà gồm (mỗi dòng một món)</span>
+          <textarea
+            rows={6}
+            value={contents}
+            onChange={(e) => setContents(e.target.value)}
+            placeholder={"Thịt trâu gác bếp 500g\nRượu táo mèo 500ml\nMật ong rừng 500ml"}
+            className="rounded-lg border border-brand-200 bg-cream-50 px-3 py-2 outline-none focus:border-brand-500"
+          />
+        </label>
+      )}
 
       <div className="grid grid-cols-2 gap-4">
         <label className="flex flex-col gap-1">

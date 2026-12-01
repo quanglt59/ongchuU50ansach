@@ -8,14 +8,12 @@ import { Clock, ExternalLink, Mail, MapPin, Phone } from "lucide-react";
 import { createContactMessage } from "@/lib/contact";
 import { isFirebaseConfigured } from "@/lib/firebase";
 import FirebaseNotice from "@/components/FirebaseNotice";
+import { MAP_EMBED_SRC, MAP_LINK, STORE_ADDRESS } from "@/lib/store";
 
 // TODO: cập nhật email thật khi có thông tin chính xác.
 const WORKING_HOURS = "8h - 22h, Thứ 2 - Chủ nhật";
 const CONTACT_EMAIL = "nongsansachtinhbackan@gmail.com";
 
-const MAP_EMBED_SRC =
-  "https://www.google.com/maps?q=20.9486391,105.7918846&z=16&output=embed";
-const MAP_LINK = "https://maps.app.goo.gl/ETc53XwNrj4iH45i6";
 
 const schema = z.object({
   name: z.string().trim().min(2, "Vui lòng nhập họ tên đầy đủ"),
@@ -77,7 +75,9 @@ export default function ContactPage() {
             <div className="flex flex-col gap-4 text-sm">
               <div className="flex items-start gap-3">
                 <MapPin size={18} className="mt-0.5 shrink-0 text-brand-600" />
-                <span className="text-brand-700">LK140-DV04, Đìa Lão, Kiến Hưng, Hà Đông, Hà Nội</span>
+                <a href={MAP_LINK} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline">
+                  {STORE_ADDRESS}
+                </a>
               </div>
               <div className="flex items-start gap-3">
                 <Clock size={18} className="mt-0.5 shrink-0 text-brand-600" />

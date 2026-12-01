@@ -8,9 +8,13 @@ import { isFirebaseConfigured } from "@/lib/firebase";
 import { getVisibleProducts } from "@/lib/products";
 import TetSection from "@/components/tet/TetSection";
 import { loadTetBaskets } from "@/lib/tet";
+import StoreLocation from "@/components/StoreLocation";
 import { CATEGORY_LABELS, type ProductCategory } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+// Tạm ẩn ảnh bìa núi rừng để khu Giỏ quà Tết nổi bật. Sau Tết đổi thành true để bật lại.
+const SHOW_HERO: boolean = false;
 
 async function loadFeatured() {
   if (!isFirebaseConfigured) return [];
@@ -30,6 +34,7 @@ export default async function Home() {
     <div>
       <TetSection baskets={tet.baskets} isSample={tet.isSample} preview />
 
+      {SHOW_HERO && (
       <section className="relative overflow-hidden text-cream-50">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -67,6 +72,7 @@ export default async function Home() {
           </div>
         </div>
       </section>
+      )}
 
       <PatternStrip />
 
@@ -157,6 +163,8 @@ export default async function Home() {
           </div>
         )}
       </section>
+
+      <StoreLocation />
     </div>
   );
 }

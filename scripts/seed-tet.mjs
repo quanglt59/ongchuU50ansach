@@ -50,7 +50,7 @@ async function main() {
     await addDoc(products, {
       ...basket,
       category: "gio-qua-tet",
-      imageUrls: [`/tet/${key}.svg`],
+      imageUrls: [`/tet/${key}.svg`, "/tet/anh-2.svg", "/tet/anh-3.svg", "/tet/anh-4.svg"],
       stock: 50,
       isVisible: true,
       createdAt: now,

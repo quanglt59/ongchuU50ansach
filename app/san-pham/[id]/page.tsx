@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Plus, Minus, ShoppingCart } from "lucide-react";
+import { Check, Gift, Minus, Phone, Plus, ShoppingCart } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
 import { formatVND } from "@/lib/format";
 import { getProductById } from "@/lib/products";
 import { isFirebaseConfigured } from "@/lib/firebase";
+import { SAMPLE_TET_BASKETS } from "@/lib/tet";
 import { CATEGORY_LABELS } from "@/lib/types";
 import type { Product } from "@/lib/types";
 import FirebaseNotice from "@/components/FirebaseNotice";
@@ -21,7 +23,15 @@ export default function ProductDetailPage() {
   const [qty, setQty] = useState(1);
   const [activeImage, setActiveImage] = useState(0);
 
+  // Giỏ quà mẫu không nằm trong Firestore và không cho đặt mua.
+  const sample = SAMPLE_TET_BASKETS.find((b) => b.id === params.id);
+
   useEffect(() => {
+    if (sample) {
+      setProduct(sample);
+      setLoading(false);
+      return;
+    }
     if (!isFirebaseConfigured) {
       setLoading(false);
       return;
@@ -29,9 +39,9 @@ export default function ProductDetailPage() {
     getProductById(params.id)
       .then(setProduct)
       .finally(() => setLoading(false));
-  }, [params.id]);
+  }, [params.id, sample]);
 
-  if (!isFirebaseConfigured) {
+  if (!isFirebaseConfigured && !sample) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-10">
         <FirebaseNotice />
@@ -53,6 +63,11 @@ export default function ProductDetailPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      {product.category === "gio-qua-tet" && (
+        <Link href="/gio-qua-tet" className="mb-4 inline-block text-sm font-semibold text-tet-700 hover:underline">
+          ← Tất cả giỏ quà Tết
+        </Link>
+      )}
       <div className="grid gap-8 md:grid-cols-2">
         <div>
           <div className="aspect-square overflow-hidden rounded-2xl bg-brand-50">
@@ -96,7 +111,37 @@ export default function ProductDetailPage() {
           <p className="mt-4 text-3xl font-extrabold text-brand-700">{formatVND(product.price)}</p>
           <p className="mt-4 whitespace-pre-line text-brand-700">{product.description}</p>
 
-          {product.stock <= 0 ? (
+          {product.contents && product.contents.length > 0 && (
+            <div className="mt-6 rounded-2xl border-2 border-gold-400 bg-cream-50 p-4 sm:p-5">
+              <h2 className="flex items-center gap-2 font-bold text-tet-800">
+                <Gift size={18} />
+                Giỏ quà gồm {product.contents.length} món
+              </h2>
+              <ul className="mt-3 flex flex-col gap-2">
+                {product.contents.map((item, index) => (
+                  <li key={index} className="flex items-start gap-2 text-brand-800">
+                    <Check size={18} className="mt-0.5 shrink-0 text-tet-700" />
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {sample ? (
+            <div className="mt-6">
+              <p className="text-sm text-brand-500">
+                Đây là mẫu tham khảo, thành phần và giá có thể thay đổi. Vui lòng gọi để được tư vấn.
+              </p>
+              <a
+                href="tel:0565885555"
+                className="mt-3 flex items-center justify-center gap-2 rounded-full bg-tet-700 px-6 py-3 font-semibold text-cream-50 hover:bg-tet-800 sm:inline-flex"
+              >
+                <Phone size={18} />
+                Gọi tư vấn: 0565.88.5555
+              </a>
+            </div>
+          ) : product.stock <= 0 ? (
             <p className="mt-6 font-semibold text-red-600">Tạm hết hàng</p>
           ) : (
             <div className="mt-6 flex flex-wrap items-center gap-3 sm:gap-4">

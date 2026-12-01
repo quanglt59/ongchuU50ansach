@@ -22,6 +22,7 @@ function toProduct(id: string, data: Record<string, unknown>): Product {
     id,
     name: String(data.name ?? ""),
     description: String(data.description ?? ""),
+    contents: Array.isArray(data.contents) ? data.contents.map(String) : [],
     price: Number(data.price ?? 0),
     unit: String(data.unit ?? ""),
     category: (data.category as Product["category"]) ?? "khac",

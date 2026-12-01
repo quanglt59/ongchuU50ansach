@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ShoppingCart, Menu, X, Phone, MapPin, Gift } from "lucide-react";
 import { useCart } from "@/lib/cart-context";
+import { MAP_LINK, STORE_ADDRESS } from "@/lib/store";
 
 const NAV_LINKS = [
   { href: "/", label: "Trang chủ" },
@@ -18,7 +19,7 @@ export default function Header() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-brand-200 bg-cream-50/95 backdrop-blur">
-      <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-1 bg-brand-800 px-4 py-1.5 text-xs text-cream-100 sm:justify-end sm:px-6">
+      <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 bg-brand-800 px-4 py-1.5 text-xs text-cream-100 sm:justify-end sm:gap-x-6 sm:px-6">
         <a href="tel:0565885555" className="flex items-center gap-1.5 whitespace-nowrap hover:text-gold-400">
           <Phone size={13} />
           <span>0565.88.5555</span>
@@ -27,10 +28,16 @@ export default function Header() {
           <Phone size={13} />
           <span>0869.063.666</span>
         </a>
-        <span className="hidden items-center gap-1.5 whitespace-nowrap lg:flex">
+        <a
+          href={MAP_LINK}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 whitespace-nowrap hover:text-gold-400"
+        >
           <MapPin size={13} />
-          LK140-DV04, Đìa Lão, Kiến Hưng, Hà Đông, Hà Nội
-        </span>
+          <span className="lg:hidden">Bản đồ</span>
+          <span className="hidden lg:inline">{STORE_ADDRESS}</span>
+        </a>
       </div>
 
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
