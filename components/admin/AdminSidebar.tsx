@@ -9,7 +9,7 @@ const LINKS = [
   { href: "/admin", label: "Tổng quan", icon: LayoutDashboard },
   { href: "/admin/san-pham", label: "Sản phẩm", icon: Package },
   { href: "/admin/don-hang", label: "Đơn hàng", icon: ClipboardList },
-  { href: "/admin/doanh-thu", label: "Doanh thu cửa hàng", icon: Store },
+  { href: "/admin/doanh-thu", label: "Bán tại cửa hàng", icon: Store },
   { href: "/admin/lien-he", label: "Liên hệ", icon: Mail },
 ];
 

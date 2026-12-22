@@ -59,6 +59,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Giá vốn từng hóa đơn (bot ghi, cùng id với pos_sales). CHỈ admin đọc; nhân viên /banhang không đọc được.
+    match /pos_costs/{saleId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // Đơn bán hàng:
     // - Nhân viên đọc được (get và list) để hiện hóa đơn và danh sách hóa đơn hôm nay.
     // - Admin (tài khoản trong collection admins) cũng đọc được, để xem doanh thu theo tuần, tháng ở /admin/doanh-thu.

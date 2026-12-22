@@ -126,3 +126,11 @@ export interface SaleSnapshot {
   receipt?: SaleDoc;
   error?: string;
 }
+
+/** Giá vốn một hóa đơn, bot ghi ở pos_costs/<id hóa đơn>. Chỉ admin đọc được. */
+export interface SaleCost {
+  /** Tổng giá vốn (đồng); null nếu có mặt hàng chưa có giá nhập. */
+  cost: number | null;
+  /** Cùng thứ tự và cùng tên với lines của hóa đơn. */
+  lines: { name: string; cost: number | null }[];
+}

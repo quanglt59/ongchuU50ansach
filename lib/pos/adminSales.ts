@@ -1,9 +1,9 @@
 // Chỉ dùng trong /admin: đọc hóa đơn cửa hàng theo khoảng thời gian (rules cho admin đọc pos_sales).
-import { collection, getDocs, limit, orderBy, query, Timestamp, where } from "firebase/firestore";
+import { collection, documentId, getDocs, limit, orderBy, query, Timestamp, where, type DocumentData } from "firebase/firestore";
 import { db } from "../firebase";
 import { toSaleDoc } from "./backend";
 import { UNPAID_LIMIT } from "./report";
-import type { SaleDoc } from "./types";
+import type { SaleCost, SaleDoc } from "./types";
 
 export const SALES_LIMIT = 3000;
 
@@ -29,4 +29,30 @@ export async function fetchUnpaidSales(): Promise<{ sales: SaleDoc[]; truncated:
   );
   const sales = snap.docs.map((d) => toSaleDoc(d.id, d.data())).sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
   return { sales, truncated: snap.size >= UNPAID_LIMIT };
+}
+
+function toSaleCost(data: DocumentData): SaleCost {
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const raw: unknown[] = Array.isArray(data.lines) ? data.lines : [];
+  return {
+    cost: num(data.cost),
+    lines: raw.map((l) => {
+      const line = (l ?? {}) as Record<string, unknown>;
+      return { name: String(line.name ?? ""), cost: num(line.cost) };
+    }),
+  };
+}
+
+/** Giá vốn của các hóa đơn (pos_costs, cùng id với pos_sales). Hóa đơn nào chưa có thì không nằm trong kết quả. */
+export async function fetchCosts(ids: string[]): Promise<Map<string, SaleCost>> {
+  const map = new Map<string, SaleCost>();
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30)); // "in" nhận tối đa 30 giá trị
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      const snap = await getDocs(query(collection(db, "pos_costs"), where(documentId(), "in", chunk)));
+      snap.forEach((d) => map.set(d.id, toSaleCost(d.data())));
+    })
+  );
+  return map;
 }

@@ -442,7 +442,7 @@ export default function PosApp({ staffName }: { staffName: string }) {
         <div className="mt-2.5 flex items-center justify-between gap-3 rounded-2xl bg-brand-900/50 px-4 py-2.5">
           <div className="min-w-0">
             <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-brand-200">
-              Doanh thu hôm nay
+              Tiền bán hôm nay
             </p>
             <p className="text-xl font-extrabold tabular-nums">{todayTotals ? formatVND(todayTotals.revenue) : "—"}</p>
           </div>

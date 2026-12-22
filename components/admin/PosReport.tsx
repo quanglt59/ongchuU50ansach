@@ -4,12 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Search, X } from "lucide-react";
 import { InvoicePaper, PaidBadge } from "@/components/pos/Invoice";
 import { formatVND } from "@/lib/format";
-import { fetchSalesBetween, fetchUnpaidSales, SALES_LIMIT } from "@/lib/pos/adminSales";
+import { fetchCosts, fetchSalesBetween, fetchUnpaidSales, SALES_LIMIT } from "@/lib/pos/adminSales";
 import { shareOrDownloadInvoice } from "@/lib/pos/invoiceImage";
 import {
+  costOf,
   dayKeyOf,
   debtors as debtorsOf,
   owingOf,
+  profitOf,
   rangeFor,
   shiftAnchor,
   summarize,
@@ -20,7 +22,7 @@ import {
 } from "@/lib/pos/report";
 import { formatDateTime, formatDayMonth, startOfTodayMs } from "@/lib/pos/time";
 import { formatQty } from "@/lib/pos/qty";
-import type { SaleDoc } from "@/lib/pos/types";
+import type { SaleCost, SaleDoc } from "@/lib/pos/types";
 
 const PERIODS: { key: Period; label: string }[] = [
   { key: "ngay", label: "Ngày" },
@@ -33,6 +35,8 @@ type Filter = "tat-ca" | "chua-thu" | "da-thu";
 interface Result {
   key: string;
   sales: SaleDoc[];
+  /** Giá vốn (pos_costs); null nếu chưa đọc được (ví dụ chưa publish rules). */
+  costs: Map<string, SaleCost> | null;
   truncated: boolean;
   error: string | null;
 }
@@ -42,8 +46,8 @@ function csvCell(v: string | number): string {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-function downloadCsv(sales: SaleDoc[], name: string) {
-  const header = ["Số HĐ", "Thời gian", "Khách", "SĐT", "Tổng tiền", "Trạng thái", "Chi tiết"];
+function downloadCsv(sales: SaleDoc[], name: string, costs: Map<string, SaleCost> | null) {
+  const header = ["Số HĐ", "Thời gian", "Khách", "SĐT", "Tổng tiền", "Giá vốn", "Lợi nhuận", "Trạng thái", "Chi tiết"];
   const rows = sales.map((s) => {
     const when = whenOf(s);
     return [
@@ -53,6 +57,8 @@ function downloadCsv(sales: SaleDoc[], name: string) {
       // Thêm dấu nháy để Excel không bỏ số 0 đầu của số điện thoại.
       s.phone ? `'${s.phone}` : "",
       s.total,
+      costOf(s, costs) ?? "",
+      profitOf(s, costs) ?? "",
       s.paid ? "Đã thanh toán" : "Chưa thanh toán",
       s.lines.map((l) => `${l.name} ${l.qtyText} x ${l.price}`).join("; "),
     ];
@@ -125,6 +131,45 @@ function DayChart({ rows, period }: { rows: ReturnType<typeof summarize>["byDay"
   );
 }
 
+// Giá vốn và lợi nhuận của một hóa đơn (chỉ admin thấy).
+function CostBox({ doc, cost, loaded }: { doc: SaleDoc; cost: SaleCost | undefined; loaded: boolean }) {
+  const known = cost && typeof cost.cost === "number";
+  return (
+    <div className="mt-3 rounded-2xl bg-white p-4 text-sm shadow-sm ring-1 ring-brand-100">
+      <p className="mb-2 font-bold text-brand-800">Giá vốn và lợi nhuận (chỉ admin thấy)</p>
+      {!loaded ? (
+        <p className="text-brand-500">Chưa đọc được giá vốn (cần publish rules mới).</p>
+      ) : !cost ? (
+        <p className="text-brand-500">Hóa đơn này chưa có giá vốn.</p>
+      ) : (
+        <>
+          <ul className="divide-y divide-brand-100">
+            {doc.lines.map((l, i) => {
+              const lc = cost.lines.length === doc.lines.length ? cost.lines[i].cost : null;
+              return (
+                <li key={i} className="flex items-center justify-between gap-3 py-1.5">
+                  <span className="min-w-0 truncate text-brand-700">{l.name}</span>
+                  <span className="shrink-0 text-right tabular-nums text-brand-600">
+                    {lc === null ? "chưa có giá vốn" : `vốn ${formatVND(lc)} · lãi ${formatVND(l.amount - lc)}`}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="mt-2 flex items-center justify-between border-t border-brand-100 pt-2 font-bold text-brand-800">
+            <span>Tổng giá vốn</span>
+            <span className="tabular-nums">{known ? formatVND(cost.cost ?? 0) : "chưa có"}</span>
+          </div>
+          <div className="flex items-center justify-between font-extrabold text-brand-700">
+            <span>Lợi nhuận</span>
+            <span className="tabular-nums">{known ? formatVND(doc.total - (cost.cost ?? 0)) : "—"}</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function PosReport() {
   const [period, setPeriod] = useState<Period>("tuan");
   const [anchor, setAnchor] = useState(() => dayKeyOf(startOfTodayMs()));
@@ -143,8 +188,13 @@ export default function PosReport() {
   useEffect(() => {
     let cancelled = false;
     fetchSalesBetween(range.startMs, range.endMs)
-      .then(({ sales, truncated }) => {
-        if (!cancelled) setResult({ key: rangeKey, sales, truncated, error: null });
+      .then(async ({ sales, truncated }) => {
+        // Giá vốn chỉ admin đọc được; đọc lỗi thì vẫn hiện tiền bán, chỉ thiếu phần lợi nhuận.
+        const costs = await fetchCosts(sales.map((s) => s.id)).catch((err) => {
+          console.error("Không đọc được giá vốn (pos_costs):", err);
+          return null;
+        });
+        if (!cancelled) setResult({ key: rangeKey, sales, costs, truncated, error: null });
       })
       .catch((err) => {
         console.error("Không đọc được hóa đơn cửa hàng:", err);
@@ -153,6 +203,7 @@ export default function PosReport() {
           setResult({
             key: rangeKey,
             sales: [],
+            costs: null,
             truncated: false,
             error: denied
               ? "Chưa có quyền đọc hóa đơn cửa hàng. Cần publish bản rules mới (cho admin đọc pos_sales)."
@@ -180,11 +231,12 @@ export default function PosReport() {
 
   const loading = result?.key !== rangeKey;
   const sales = useMemo(() => (loading ? [] : (result?.sales ?? [])), [loading, result]);
-  const summary = useMemo(() => summarize(sales, range), [sales, range]);
+  const costs = loading ? null : (result?.costs ?? null);
+  const summary = useMemo(() => summarize(sales, range, costs), [sales, range, costs]);
 
   const owingAll = useMemo(() => (unpaidAll ? owingOf(unpaidAll.sales) : null), [unpaidAll]);
   const debtorList = useMemo(() => (unpaidAll ? debtorsOf(unpaidAll.sales) : []), [unpaidAll]);
-  const products = useMemo(() => topProducts(sales), [sales]);
+  const products = useMemo(() => topProducts(sales, 10, costs), [sales, costs]);
 
   const list = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -267,22 +319,34 @@ export default function PosReport() {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat label="Doanh thu (đã thu)" value={formatVND(summary.revenue)} tone="green" />
+            <Stat label="Tiền bán (đã thu)" value={formatVND(summary.revenue)} tone="green" />
+            <Stat
+              label="Lợi nhuận (đã thu)"
+              value={summary.profit === null ? "—" : formatVND(summary.profit)}
+              sub={
+                summary.profit === null
+                  ? "Chưa đọc được giá vốn (cần publish rules mới)"
+                  : [
+                      summary.costedRevenue > 0
+                        ? `${(Math.round((summary.profit / summary.costedRevenue) * 1000) / 10).toLocaleString("vi-VN")}% trên tiền bán`
+                        : "",
+                      summary.missingCost > 0 ? `${summary.missingCost} HĐ chưa có giá vốn` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || undefined
+              }
+              tone="green"
+            />
             <Stat
               label="Chưa thu"
               value={formatVND(summary.unpaid)}
-              sub={`${summary.unpaidOrders} hóa đơn`}
+              sub={`${summary.unpaidOrders} hóa đơn${summary.profit !== null && summary.profitUnpaid !== 0 ? ` · lãi dự kiến ${formatVND(summary.profitUnpaid)}` : ""}`}
               tone="amber"
             />
             <Stat label="Số hóa đơn" value={String(summary.orders)} tone="plain" />
-            <Stat
-              label="Trung bình mỗi hóa đơn"
-              value={summary.orders ? formatVND(Math.round((summary.revenue + summary.unpaid) / summary.orders)) : "—"}
-              tone="plain"
-            />
           </div>
           <p className="-mt-2 text-xs text-brand-500">
-            Doanh thu chỉ cộng đơn đã thanh toán. Mỗi hóa đơn tính vào ngày tạo hóa đơn, kể cả khi khách trả sau.
+            Tiền bán là giá bán khách đã trả. Lợi nhuận = tiền bán - giá vốn (theo giá nhập). Chỉ cộng đơn đã thanh toán; mỗi hóa đơn tính vào ngày tạo hóa đơn.
           </p>
 
           {owingAll && (
@@ -306,7 +370,15 @@ export default function PosReport() {
                       <span className="min-w-0 truncate text-brand-800">
                         {p.name} <span className="text-brand-500">· {formatQty(Math.round(p.qty * 1000) / 1000, p.unit)}</span>
                       </span>
-                      <span className="shrink-0 font-bold tabular-nums text-brand-800">{formatVND(p.amount)}</span>
+                      <span className="shrink-0 text-right">
+                        <span className="block font-bold tabular-nums text-brand-800">{formatVND(p.amount)}</span>
+                        {costs && p.costedAmount > 0 && (
+                          <span className="block text-xs tabular-nums text-brand-600">
+                            Lãi {formatVND(p.costedAmount - p.cost)}
+                            {p.partial ? " *" : ""}
+                          </span>
+                        )}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -367,7 +439,7 @@ export default function PosReport() {
                 />
               </div>
               <button
-                onClick={() => downloadCsv(list, fileName)}
+                onClick={() => downloadCsv(list, fileName, costs)}
                 disabled={list.length === 0}
                 className="flex h-9 items-center gap-1.5 rounded-full border border-brand-200 px-4 text-sm font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-40"
               >
@@ -381,13 +453,14 @@ export default function PosReport() {
             <p className="py-8 text-center text-brand-500">Không có hóa đơn nào trong kỳ này.</p>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-brand-100">
-              <table className="w-full min-w-[34rem] text-left text-sm">
+              <table className="w-full min-w-[40rem] text-left text-sm">
                 <thead className="bg-brand-50 text-brand-600">
                   <tr>
                     <th className="px-4 py-2.5 font-semibold">Số HĐ</th>
                     <th className="px-4 py-2.5 font-semibold">Thời gian</th>
                     <th className="px-4 py-2.5 font-semibold">Khách</th>
                     <th className="px-4 py-2.5 text-right font-semibold">Tổng tiền</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">Lợi nhuận</th>
                     <th className="px-4 py-2.5 font-semibold">Trạng thái</th>
                   </tr>
                 </thead>
@@ -407,6 +480,9 @@ export default function PosReport() {
                           {s.phone && <span className="block text-xs text-brand-500">{s.phone}</span>}
                         </td>
                         <td className="px-4 py-2.5 text-right font-bold tabular-nums text-brand-800">{formatVND(s.total)}</td>
+                        <td className="px-4 py-2.5 text-right tabular-nums text-brand-700">
+                          {profitOf(s, costs) === null ? "—" : formatVND(profitOf(s, costs) ?? 0)}
+                        </td>
                         <td className="px-4 py-2.5">
                           <PaidBadge paid={s.paid} />
                         </td>
@@ -438,6 +514,7 @@ export default function PosReport() {
               </button>
             </div>
             <InvoicePaper doc={open} />
+            <CostBox doc={open} cost={result?.costs?.get(open.id)} loaded={costs !== null} />
             <button
               disabled={saving}
               onClick={async () => {

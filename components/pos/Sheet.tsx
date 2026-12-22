@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { X } from "lucide-react";
 
-// Bảng trượt từ dưới lên kiểu iOS: chạm nền mờ hoặc kéo thanh nhỏ xuống để đóng.
+// Bảng trượt từ dưới lên kiểu iOS: bấm nút "Đóng", chạm nền mờ hoặc kéo thanh nhỏ xuống để đóng.
 export default function Sheet({
   onClose,
   children,
@@ -41,6 +42,13 @@ export default function Sheet({
         >
           <div className="mx-auto h-1.5 w-10 rounded-full bg-brand-200" />
         </div>
+        <button
+          onClick={onClose}
+          className="absolute right-2.5 top-0 z-10 flex h-9 items-center gap-1 rounded-full bg-brand-100 pl-2.5 pr-3.5 text-[15px] font-bold text-brand-800 active:bg-brand-200"
+        >
+          <X size={18} />
+          Đóng
+        </button>
         {children}
       </div>
     </div>
