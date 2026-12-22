@@ -41,19 +41,21 @@ service cloud.firestore {
     }
 
     // Mỗi người chỉ đọc được tài liệu của chính mình (để web biết có quyền hay chưa).
+    // Admin đọc được toàn bộ danh sách nhân viên.
     match /pos_staff/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
-      allow list, write: if false;
+      allow get, list: if isAdmin();
+      allow write: if false;
     }
 
-    // Bot ghi (Admin SDK bỏ qua rules), web chỉ đọc.
+    // Bot ghi (Admin SDK bỏ qua rules), web chỉ đọc. Admin cũng xem được tất cả dữ liệu cửa hàng.
     match /pos_products/{productId} {
-      allow read: if isPosStaff();
+      allow read: if isPosStaff() || isAdmin();
       allow write: if false;
     }
 
     match /pos_state/{docId} {
-      allow read: if isPosStaff();
+      allow read: if isPosStaff() || isAdmin();
       allow write: if false;
     }
 

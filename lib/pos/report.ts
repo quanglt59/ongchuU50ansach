@@ -120,3 +120,70 @@ export function summarize(sales: SaleDoc[], range: Range): Summary {
   }
   return { revenue, unpaid, orders, unpaidOrders, byDay: range.days.map((d) => map.get(d)!) };
 }
+
+// ---- Số liệu dùng chung cho /banhang và /admin: cùng đọc pos_sales, cùng một công thức ----
+
+/** Số hóa đơn tối đa đọc cho "hôm nay" và cho danh sách chưa thanh toán. */
+export const TODAY_LIMIT = 500;
+export const UNPAID_LIMIT = 500;
+
+/** Tổng tiền chưa thu của một danh sách hóa đơn chưa thanh toán (mọi ngày). */
+export function owingOf(unpaid: SaleDoc[]): { amount: number; orders: number } {
+  let amount = 0;
+  let orders = 0;
+  for (const s of unpaid) {
+    if (s.paid) continue;
+    amount += s.total;
+    orders += 1;
+  }
+  return { amount, orders };
+}
+
+export interface ProductTotals {
+  key: string;
+  name: string;
+  unit: string;
+  qty: number;
+  amount: number;
+}
+
+/** Mặt hàng bán được nhiều tiền nhất trong danh sách hóa đơn (cả đơn đã thu và chưa thu). */
+export function topProducts(sales: SaleDoc[], max = 10): ProductTotals[] {
+  const map = new Map<string, ProductTotals>();
+  for (const s of sales) {
+    for (const l of s.lines) {
+      const key = `${l.name}|${l.unit}`;
+      const row = map.get(key) ?? { key, name: l.name, unit: l.unit, qty: 0, amount: 0 };
+      row.qty += l.qty;
+      row.amount += l.amount;
+      map.set(key, row);
+    }
+  }
+  return [...map.values()].sort((a, b) => b.amount - a.amount).slice(0, max);
+}
+
+export interface Debtor {
+  key: string;
+  customer: string;
+  phone: string | null;
+  amount: number;
+  orders: number;
+  oldestMs: number | null;
+}
+
+/** Khách còn nợ: gom các hóa đơn chưa thanh toán theo tên khách (và số điện thoại nếu có). */
+export function debtors(unpaid: SaleDoc[]): Debtor[] {
+  const map = new Map<string, Debtor>();
+  for (const s of unpaid) {
+    if (s.paid) continue;
+    const customer = s.customer ?? "Khách lẻ";
+    const key = `${customer}|${s.phone ?? ""}`;
+    const row = map.get(key) ?? { key, customer, phone: s.phone, amount: 0, orders: 0, oldestMs: null };
+    row.amount += s.total;
+    row.orders += 1;
+    const t = s.createdAtMs;
+    if (t !== null && (row.oldestMs === null || t < row.oldestMs)) row.oldestMs = t;
+    map.set(key, row);
+  }
+  return [...map.values()].sort((a, b) => b.amount - a.amount);
+}

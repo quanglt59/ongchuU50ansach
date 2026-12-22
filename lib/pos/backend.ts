@@ -17,6 +17,7 @@ import { db } from "../firebase";
 import { demoBackend } from "./demo";
 import { formatQty } from "./qty";
 import { startOfTodayMs, toMillis } from "./time";
+import { TODAY_LIMIT, UNPAID_LIMIT } from "./report";
 import type { PosProduct, PosToday, ReceiptLine, SaleDoc, SalePayload, SaleSnapshot } from "./types";
 
 type Unsubscribe = () => void;
@@ -186,7 +187,7 @@ const firebaseBackend: PosBackend = {
       collection(db, "pos_sales"),
       where("createdAt", ">=", Timestamp.fromMillis(startOfTodayMs())),
       orderBy("createdAt", "desc"),
-      limit(50)
+      limit(TODAY_LIMIT)
     );
     return onSnapshot(
       q,
@@ -203,7 +204,7 @@ const firebaseBackend: PosBackend = {
 
   subscribeUnpaidSales(onData, onError) {
     // Hai điều kiện bằng nhau nên không cần index ghép; sắp xếp mới nhất trước ở phía web.
-    const q = query(collection(db, "pos_sales"), where("status", "==", "done"), where("paid", "==", false), limit(100));
+    const q = query(collection(db, "pos_sales"), where("status", "==", "done"), where("paid", "==", false), limit(UNPAID_LIMIT));
     return onSnapshot(
       q,
       (snap) => {

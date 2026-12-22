@@ -4,18 +4,22 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Search, X } from "lucide-react";
 import { InvoicePaper, PaidBadge } from "@/components/pos/Invoice";
 import { formatVND } from "@/lib/format";
-import { fetchSalesBetween, SALES_LIMIT } from "@/lib/pos/adminSales";
+import { fetchSalesBetween, fetchUnpaidSales, SALES_LIMIT } from "@/lib/pos/adminSales";
 import { shareOrDownloadInvoice } from "@/lib/pos/invoiceImage";
 import {
   dayKeyOf,
+  debtors as debtorsOf,
+  owingOf,
   rangeFor,
   shiftAnchor,
   summarize,
+  topProducts,
   whenOf,
   type Period,
   type Range,
 } from "@/lib/pos/report";
-import { formatDateTime, startOfTodayMs } from "@/lib/pos/time";
+import { formatDateTime, formatDayMonth, startOfTodayMs } from "@/lib/pos/time";
+import { formatQty } from "@/lib/pos/qty";
 import type { SaleDoc } from "@/lib/pos/types";
 
 const PERIODS: { key: Period; label: string }[] = [
@@ -129,6 +133,7 @@ export default function PosReport() {
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<SaleDoc | null>(null);
   const [saving, setSaving] = useState(false);
+  const [unpaidAll, setUnpaidAll] = useState<{ sales: SaleDoc[]; truncated: boolean } | null>(null);
 
   const range: Range = useMemo(() => rangeFor(period, anchor), [period, anchor]);
   const rangeKey = `${period}:${range.startMs}`;
@@ -160,9 +165,26 @@ export default function PosReport() {
     };
   }, [range.startMs, range.endMs, rangeKey]);
 
+  // Tiền chưa thu của MỌI ngày: cùng truy vấn và công thức với ô "Chưa thu" ở đầu trang /banhang.
+  useEffect(() => {
+    let cancelled = false;
+    fetchUnpaidSales()
+      .then((r) => {
+        if (!cancelled) setUnpaidAll(r);
+      })
+      .catch((err) => console.error("Không đọc được hóa đơn chưa thanh toán:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const loading = result?.key !== rangeKey;
   const sales = useMemo(() => (loading ? [] : (result?.sales ?? [])), [loading, result]);
   const summary = useMemo(() => summarize(sales, range), [sales, range]);
+
+  const owingAll = useMemo(() => (unpaidAll ? owingOf(unpaidAll.sales) : null), [unpaidAll]);
+  const debtorList = useMemo(() => (unpaidAll ? debtorsOf(unpaidAll.sales) : []), [unpaidAll]);
+  const products = useMemo(() => topProducts(sales), [sales]);
 
   const list = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -263,7 +285,54 @@ export default function PosReport() {
             Doanh thu chỉ cộng đơn đã thanh toán. Mỗi hóa đơn tính vào ngày tạo hóa đơn, kể cả khi khách trả sau.
           </p>
 
+          {owingAll && (
+            <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              Tổng tiền khách còn nợ (mọi ngày): <b className="tabular-nums">{formatVND(owingAll.amount)}</b> ({owingAll.orders} hóa đơn
+              {unpaidAll?.truncated ? ", mới nhất" : ""}). Đây cũng là số «Chưa thu» ở đầu trang bán hàng.
+            </p>
+          )}
+
           {period !== "ngay" && <DayChart rows={summary.byDay} period={period} />}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="rounded-xl border border-brand-100 bg-cream-50 p-4">
+              <p className="mb-2 text-sm font-semibold text-brand-700">Mặt hàng bán nhiều tiền nhất trong kỳ</p>
+              {products.length === 0 ? (
+                <p className="text-sm text-brand-500">Chưa có số liệu.</p>
+              ) : (
+                <ul className="divide-y divide-brand-100 text-sm">
+                  {products.map((p) => (
+                    <li key={p.key} className="flex items-center justify-between gap-3 py-1.5">
+                      <span className="min-w-0 truncate text-brand-800">
+                        {p.name} <span className="text-brand-500">· {formatQty(Math.round(p.qty * 1000) / 1000, p.unit)}</span>
+                      </span>
+                      <span className="shrink-0 font-bold tabular-nums text-brand-800">{formatVND(p.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="rounded-xl border border-brand-100 bg-cream-50 p-4">
+              <p className="mb-2 text-sm font-semibold text-brand-700">Khách còn nợ (mọi ngày)</p>
+              {debtorList.length === 0 ? (
+                <p className="text-sm text-brand-500">Không có khách nào còn nợ.</p>
+              ) : (
+                <ul className="divide-y divide-brand-100 text-sm">
+                  {debtorList.slice(0, 10).map((d) => (
+                    <li key={d.key} className="flex items-center justify-between gap-3 py-1.5">
+                      <span className="min-w-0 truncate text-brand-800">
+                        {d.customer}
+                        <span className="text-brand-500">
+                          {d.phone ? " · " + d.phone : ""} · {d.orders} đơn{d.oldestMs ? ", từ " + formatDayMonth(d.oldestMs) : ""}
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-bold tabular-nums text-amber-700">{formatVND(d.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap gap-2">

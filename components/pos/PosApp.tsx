@@ -22,7 +22,8 @@ import {
   roundQty,
   stepOf,
 } from "@/lib/pos/qty";
-import type { LineView, PosCategory, PosProduct, PosToday, SaleDoc, SalePayload } from "@/lib/pos/types";
+import { owingOf, rangeFor, summarize } from "@/lib/pos/report";
+import type { LineView, PosCategory, PosProduct, SaleDoc, SalePayload } from "@/lib/pos/types";
 
 const PENDING_KEY = "pos-pending-v1";
 const CUSTOMERS_KEY = "pos-customers-v1";
@@ -148,7 +149,9 @@ export default function PosApp({ staffName }: { staffName: string }) {
 
   const [products, setProducts] = useState<PosProduct[] | null>(null);
   const [productsError, setProductsError] = useState<string | null>(null);
-  const [today, setToday] = useState<PosToday | null>(null);
+  const [todaySales, setTodaySales] = useState<SaleDoc[] | null>(null);
+  const [unpaidSales, setUnpaidSales] = useState<SaleDoc[] | null>(null);
+  const [dayKey, setDayKey] = useState(todayKey);
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<PosCategory>("tuoi");
   const [pad, setPad] = useState<PadTarget | null>(null);
@@ -178,11 +181,28 @@ export default function PosApp({ staffName }: { staffName: string }) {
     []
   );
 
+  // Số liệu đầu trang tính từ chính các hóa đơn (pos_sales) bằng cùng công thức với trang admin,
+  // nên hai nơi luôn khớp nhau. Qua nửa đêm thì đọc lại cho ngày mới.
+  useEffect(() => {
+    const t = setInterval(() => setDayKey(todayKey()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
   useEffect(
-    () =>
-      backend.subscribeToday(setToday, (err) => console.error("Không đọc được pos_state/today:", err)),
+    () => backend.subscribeTodaySales(setTodaySales, (err) => console.error("Không đọc được hóa đơn hôm nay:", err)),
+    [dayKey]
+  );
+
+  useEffect(
+    () => backend.subscribeUnpaidSales(setUnpaidSales, (err) => console.error("Không đọc được hóa đơn chưa thu:", err)),
     []
   );
+
+  const todayTotals = useMemo(
+    () => (todaySales ? summarize(todaySales, rangeFor("ngay", dayKey)) : null),
+    [todaySales, dayKey]
+  );
+  const owing = useMemo(() => (unpaidSales ? owingOf(unpaidSales) : null), [unpaidSales]);
 
   // ---- Gửi đơn và chờ bot trả kết quả ----
   const sendingId = sale?.phase === "sending" ? sale.clientId : null;
@@ -366,7 +386,6 @@ export default function PosApp({ staffName }: { staffName: string }) {
         : { phase: "error", message: sale.error ?? "Bot không ghi được đơn này." };
 
   // ---- Bảng nhập số lượng / giá ----
-  const stale = today?.dateKey != null && today.dateKey !== todayKey();
   const addProduct = pad?.kind === "add" ? byId.get(pad.productId) : undefined;
   const editLine = pad && pad.kind !== "add" ? cart.lines.find((l) => lineKey(l.productId, l.unit) === pad.key) : undefined;
   const editProduct = editLine ? byId.get(editLine.productId) : undefined;
@@ -423,16 +442,16 @@ export default function PosApp({ staffName }: { staffName: string }) {
         <div className="mt-2.5 flex items-center justify-between gap-3 rounded-2xl bg-brand-900/50 px-4 py-2.5">
           <div className="min-w-0">
             <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-brand-200">
-              {stale ? `Ngày ${today?.dateKey?.split("-").reverse().slice(0, 2).join("/")}` : "Doanh thu hôm nay"}
+              Doanh thu hôm nay
             </p>
-            <p className="text-xl font-extrabold tabular-nums">{today ? formatVND(today.revenue) : "—"}</p>
+            <p className="text-xl font-extrabold tabular-nums">{todayTotals ? formatVND(todayTotals.revenue) : "—"}</p>
           </div>
           <div className="shrink-0 text-right">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-brand-200">
-              Chưa thu{today && today.unpaidOrders > 0 ? ` (${today.unpaidOrders} đơn)` : ""}
+              Chưa thu{owing && owing.orders > 0 ? ` (${owing.orders} đơn)` : ""}
             </p>
-            <p className={`text-xl font-extrabold tabular-nums ${today && today.owing > 0 ? "text-gold-400" : ""}`}>
-              {today ? formatVND(today.owing) : "—"}
+            <p className={`text-xl font-extrabold tabular-nums ${owing && owing.amount > 0 ? "text-gold-400" : ""}`}>
+              {owing ? formatVND(owing.amount) : "—"}
             </p>
           </div>
         </div>

@@ -6,6 +6,7 @@ import { getAllProducts } from "@/lib/products";
 import { getAllOrders } from "@/lib/orders";
 import { formatVND } from "@/lib/format";
 import { ORDER_STATUS_LABELS, type OrderStatus } from "@/lib/types";
+import ShopSnapshot from "@/components/admin/ShopSnapshot";
 
 const STATUS_ORDER: OrderStatus[] = ["pending", "confirmed", "shipping", "done", "cancelled"];
 
@@ -46,6 +47,7 @@ export default function AdminDashboardPage() {
   return (
     <div>
       <h1 className="mb-6 text-xl font-bold text-brand-800">Tổng quan</h1>
+      <ShopSnapshot />
       {loading ? (
         <p className="text-brand-500">Đang tải...</p>
       ) : (
