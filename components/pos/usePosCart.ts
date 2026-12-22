@@ -6,7 +6,7 @@ import type { CartLine, CartState } from "@/lib/pos/types";
 
 // Giỏ được giữ trong localStorage để không mất khi mạng yếu hoặc lỡ tải lại trang.
 const KEY = "pos-cart-v1";
-const EMPTY: CartState = { lines: [], customer: "", paid: false, debt: false };
+const EMPTY: CartState = { lines: [], customer: "", phone: "", paid: false, debt: false };
 
 function isLine(x: unknown): x is CartLine {
   if (!x || typeof x !== "object") return false;
@@ -30,6 +30,7 @@ function read(): CartState {
     return {
       lines: raw.lines.filter(isLine),
       customer: typeof raw.customer === "string" ? raw.customer : "",
+      phone: typeof raw.phone === "string" ? raw.phone : "",
       debt,
       paid: raw.paid === true && !debt,
     };
@@ -79,10 +80,11 @@ export function usePosCart() {
   }, []);
 
   const setCustomer = useCallback((customer: string) => setState((s) => ({ ...s, customer })), []);
+  const setPhone = useCallback((phone: string) => setState((s) => ({ ...s, phone })), []);
   // "Đã thanh toán ngay" và "Ghi nợ" loại trừ nhau: bật cái này thì tắt cái kia.
   const setPaid = useCallback((paid: boolean) => setState((s) => ({ ...s, paid, debt: paid ? false : s.debt })), []);
   const setDebt = useCallback((debt: boolean) => setState((s) => ({ ...s, debt, paid: debt ? false : s.paid })), []);
   const clear = useCallback(() => setState(EMPTY), []);
 
-  return { ...state, add, setQty, setPrice, remove, setCustomer, setPaid, setDebt, clear };
+  return { ...state, add, setQty, setPrice, remove, setCustomer, setPhone, setPaid, setDebt, clear };
 }

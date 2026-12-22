@@ -59,16 +59,17 @@ service cloud.firestore {
 
     // Đơn bán hàng:
     // - Nhân viên đọc được (get và list) để hiện hóa đơn và danh sách hóa đơn hôm nay.
+    // - Admin (tài khoản trong collection admins) cũng đọc được, để xem doanh thu theo tuần, tháng ở /admin/doanh-thu.
     // - Chỉ được TẠO đơn mới với status "pending" và paid là true/false.
     // - Chỉ được CẬP NHẬT một việc: báo "khách đã thanh toán" (markPaid = true) trên hóa đơn bot đã ghi xong
     //   (status "done") và chưa thanh toán. Bot (Admin SDK) mới là bên đặt paid = true.
     // - Không ai xóa được từ web.
     match /pos_sales/{saleId} {
-      allow read: if isPosStaff();
+      allow read: if isPosStaff() || isAdmin();
 
       allow create: if isPosStaff()
         && saleId.size() >= 8 && saleId.size() <= 64
-        && request.resource.data.keys().hasOnly(['status', 'createdAt', 'createdBy', 'customer', 'paid', 'debt', 'items'])
+        && request.resource.data.keys().hasOnly(['status', 'createdAt', 'createdBy', 'customer', 'phone', 'paid', 'debt', 'items'])
         && request.resource.data.keys().hasAll(['status', 'createdAt', 'createdBy', 'customer', 'paid', 'debt', 'items'])
         && request.resource.data.status == 'pending'
         && request.resource.data.createdAt == request.time
@@ -76,6 +77,9 @@ service cloud.firestore {
         && request.resource.data.createdBy.size() <= 80
         && (request.resource.data.customer == null
             || (request.resource.data.customer is string && request.resource.data.customer.size() <= 80))
+        && (!('phone' in request.resource.data)
+            || request.resource.data.phone == null
+            || (request.resource.data.phone is string && request.resource.data.phone.size() <= 20))
         && request.resource.data.paid is bool
         && request.resource.data.debt is bool
         && (request.resource.data.debt == false || request.resource.data.customer != null)

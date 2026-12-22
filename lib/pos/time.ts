@@ -26,6 +26,13 @@ export function toMillis(v: unknown): number | null {
   return null;
 }
 
+const DAY_MONTH = new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, day: "2-digit", month: "2-digit" });
+
+/** "22/12". */
+export function formatDayMonth(ms: number): string {
+  return DAY_MONTH.format(new Date(ms)).replace("-", "/");
+}
+
 /** "08:15". */
 export function formatTime(ms: number): string {
   return TIME.format(new Date(ms));

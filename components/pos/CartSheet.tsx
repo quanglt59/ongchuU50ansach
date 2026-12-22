@@ -11,6 +11,7 @@ interface Props {
   views: LineView[];
   total: number;
   customer: string;
+  phone: string;
   paid: boolean;
   debt: boolean;
   recentCustomers: string[];
@@ -23,6 +24,7 @@ interface Props {
   onRemove: (key: string) => void;
   onClear: () => void;
   onCustomer: (value: string) => void;
+  onPhone: (value: string) => void;
   onPaid: (value: boolean) => void;
   onDebt: (value: boolean) => void;
   onSubmit: () => void;
@@ -86,13 +88,24 @@ export default function CartSheet(props: Props) {
             value={customer}
             onChange={(e) => props.onCustomer(e.target.value)}
             list="pos-customers"
-            placeholder={debt ? "Tên khách (bắt buộc khi ghi nợ)" : "Tên khách (không bắt buộc)"}
+            placeholder={debt ? "Tên khách (bắt buộc khi ghi nợ)" : "Tên khách (bỏ trống sẽ tự đặt tên)"}
             autoComplete="off"
             enterKeyHint="done"
             maxLength={80}
             className={`mt-3 h-12 w-full rounded-xl border bg-cream-50 px-3 text-base outline-none focus:border-brand-500 ${
               debt && !customer.trim() ? "border-amber-500" : "border-brand-200"
             }`}
+          />
+          <input
+            type="tel"
+            inputMode="tel"
+            value={props.phone}
+            onChange={(e) => props.onPhone(e.target.value.replace(/[^\d+\s.-]/g, ""))}
+            placeholder="Số điện thoại (không bắt buộc)"
+            autoComplete="off"
+            enterKeyHint="done"
+            maxLength={15}
+            className="mt-2.5 h-12 w-full rounded-xl border border-brand-200 bg-cream-50 px-3 text-base outline-none focus:border-brand-500"
           />
           <datalist id="pos-customers">
             {props.recentCustomers.map((c) => (

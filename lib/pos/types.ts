@@ -49,6 +49,8 @@ export interface CartLine {
 export interface CartState {
   lines: CartLine[];
   customer: string;
+  /** Số điện thoại khách (không bắt buộc), chỉ gồm chữ số hoặc dấu +. */
+  phone: string;
   /** Khách đã trả ngay lúc tạo đơn. */
   paid: boolean;
   /** Ghi nợ lâu dài, bắt buộc có tên khách. */
@@ -78,7 +80,10 @@ export interface SaleItemPayload {
 /** Nội dung gửi lên pos_sales (chưa gồm status và createdAt do web thêm lúc ghi). */
 export interface SalePayload {
   createdBy: string;
+  /** Tên khách; để trống thì web tự đặt ("Khách 01"), nên luôn có giá trị. */
   customer: string | null;
+  /** Số điện thoại khách; null nếu bỏ trống. */
+  phone: string | null;
   paid: boolean;
   debt: boolean;
   items: SaleItemPayload[];
@@ -105,6 +110,7 @@ export interface SaleDoc {
   /** Web đã gửi yêu cầu "khách đã thanh toán", đang chờ bot xác nhận. */
   markPaid: boolean;
   customer: string | null;
+  phone: string | null;
   /** Thời điểm bot ghi xong (mili giây), có thể null. */
   doneAtMs: number | null;
   createdAtMs: number | null;

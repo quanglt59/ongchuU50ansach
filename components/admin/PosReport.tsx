@@ -1,0 +1,392 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Download, Search, X } from "lucide-react";
+import { InvoicePaper, PaidBadge } from "@/components/pos/Invoice";
+import { formatVND } from "@/lib/format";
+import { fetchSalesBetween, SALES_LIMIT } from "@/lib/pos/adminSales";
+import { shareOrDownloadInvoice } from "@/lib/pos/invoiceImage";
+import {
+  dayKeyOf,
+  rangeFor,
+  shiftAnchor,
+  summarize,
+  whenOf,
+  type Period,
+  type Range,
+} from "@/lib/pos/report";
+import { formatDateTime, startOfTodayMs } from "@/lib/pos/time";
+import type { SaleDoc } from "@/lib/pos/types";
+
+const PERIODS: { key: Period; label: string }[] = [
+  { key: "ngay", label: "Ngày" },
+  { key: "tuan", label: "Tuần" },
+  { key: "thang", label: "Tháng" },
+];
+
+type Filter = "tat-ca" | "chua-thu" | "da-thu";
+
+interface Result {
+  key: string;
+  sales: SaleDoc[];
+  truncated: boolean;
+  error: string | null;
+}
+
+function csvCell(v: string | number): string {
+  const s = String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function downloadCsv(sales: SaleDoc[], name: string) {
+  const header = ["Số HĐ", "Thời gian", "Khách", "SĐT", "Tổng tiền", "Trạng thái", "Chi tiết"];
+  const rows = sales.map((s) => {
+    const when = whenOf(s);
+    return [
+      s.saleId,
+      when ? formatDateTime(when) : "",
+      s.customer ?? "",
+      // Thêm dấu nháy để Excel không bỏ số 0 đầu của số điện thoại.
+      s.phone ? `'${s.phone}` : "",
+      s.total,
+      s.paid ? "Đã thanh toán" : "Chưa thanh toán",
+      s.lines.map((l) => `${l.name} ${l.qtyText} x ${l.price}`).join("; "),
+    ];
+  });
+  const csv = [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${name}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone: "green" | "amber" | "plain" }) {
+  const color = tone === "green" ? "text-brand-700" : tone === "amber" ? "text-amber-700" : "text-brand-800";
+  return (
+    <div className="rounded-xl border border-brand-100 bg-cream-50 p-4">
+      <p className="text-sm text-brand-500">{label}</p>
+      <p className={`mt-1 text-2xl font-extrabold tabular-nums ${color}`}>{value}</p>
+      {sub && <p className="mt-0.5 text-xs text-brand-500">{sub}</p>}
+    </div>
+  );
+}
+
+function DayChart({ rows, period }: { rows: ReturnType<typeof summarize>["byDay"]; period: Period }) {
+  const max = Math.max(1, ...rows.map((r) => r.revenue + r.unpaid));
+  const dense = rows.length > 8;
+  return (
+    <div className="rounded-xl border border-brand-100 bg-cream-50 p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-brand-700">
+          {period === "tuan" ? "Theo từng ngày trong tuần" : "Theo từng ngày trong tháng"}
+        </p>
+        <p className="flex items-center gap-3 text-xs text-brand-600">
+          <span className="flex items-center gap-1">
+            <i className="inline-block h-2.5 w-2.5 rounded-sm bg-brand-600" /> Đã thu
+          </span>
+          <span className="flex items-center gap-1">
+            <i className="inline-block h-2.5 w-2.5 rounded-sm bg-amber-400" /> Chưa thu
+          </span>
+        </p>
+      </div>
+      <div className={`flex h-44 items-end ${dense ? "gap-0.5" : "gap-2"}`}>
+        {rows.map((r, i) => {
+          const total = r.revenue + r.unpaid;
+          const h = (total / max) * 100;
+          return (
+            <div
+              key={r.day}
+              className="flex h-full min-w-0 flex-1 flex-col justify-end"
+              title={`${r.day.slice(8, 10)}/${r.day.slice(5, 7)}: thu ${formatVND(r.revenue)}, chưa thu ${formatVND(r.unpaid)} (${r.count} đơn)`}
+            >
+              {!dense && total > 0 && (
+                <span className="mb-1 truncate text-center text-[11px] font-semibold tabular-nums text-brand-700">
+                  {Math.round(total / 1000).toLocaleString("vi-VN")}k
+                </span>
+              )}
+              <div className="flex w-full flex-col justify-end overflow-hidden rounded-t" style={{ height: `${h}%` }}>
+                {r.unpaid > 0 && <div className="w-full bg-amber-400" style={{ height: `${(r.unpaid / total) * 100}%` }} />}
+                {r.revenue > 0 && <div className="w-full bg-brand-600" style={{ height: `${(r.revenue / total) * 100}%` }} />}
+              </div>
+              <span className={`mt-1 text-center text-[10px] text-brand-500 ${dense && i % 2 === 1 ? "invisible" : ""}`}>
+                {dense ? r.day.slice(8, 10) : `${r.day.slice(8, 10)}/${r.day.slice(5, 7)}`}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export default function PosReport() {
+  const [period, setPeriod] = useState<Period>("tuan");
+  const [anchor, setAnchor] = useState(() => dayKeyOf(startOfTodayMs()));
+  const [result, setResult] = useState<Result | null>(null);
+  const [filter, setFilter] = useState<Filter>("tat-ca");
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState<SaleDoc | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const range: Range = useMemo(() => rangeFor(period, anchor), [period, anchor]);
+  const rangeKey = `${period}:${range.startMs}`;
+  const todayKey = dayKeyOf(startOfTodayMs());
+  const atToday = range.days.includes(todayKey);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchSalesBetween(range.startMs, range.endMs)
+      .then(({ sales, truncated }) => {
+        if (!cancelled) setResult({ key: rangeKey, sales, truncated, error: null });
+      })
+      .catch((err) => {
+        console.error("Không đọc được hóa đơn cửa hàng:", err);
+        const denied = (err as { code?: string })?.code === "permission-denied";
+        if (!cancelled) {
+          setResult({
+            key: rangeKey,
+            sales: [],
+            truncated: false,
+            error: denied
+              ? "Chưa có quyền đọc hóa đơn cửa hàng. Cần publish bản rules mới (cho admin đọc pos_sales)."
+              : "Không tải được dữ liệu. Kiểm tra mạng rồi thử lại.",
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [range.startMs, range.endMs, rangeKey]);
+
+  const loading = result?.key !== rangeKey;
+  const sales = useMemo(() => (loading ? [] : (result?.sales ?? [])), [loading, result]);
+  const summary = useMemo(() => summarize(sales, range), [sales, range]);
+
+  const list = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return sales.filter((s) => {
+      if (filter === "chua-thu" && s.paid) return false;
+      if (filter === "da-thu" && !s.paid) return false;
+      if (!term) return true;
+      return (
+        s.saleId.toLowerCase().includes(term) ||
+        (s.customer ?? "").toLowerCase().includes(term) ||
+        (s.phone ?? "").includes(term)
+      );
+    });
+  }, [sales, filter, search]);
+
+  function changePeriod(next: Period) {
+    setPeriod(next);
+    setFilter("tat-ca");
+  }
+
+  const fileName = `doanh-thu-${period}-${range.days[0]}`;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="inline-flex rounded-full border border-brand-200 bg-cream-50 p-1" role="tablist">
+          {PERIODS.map((p) => (
+            <button
+              key={p.key}
+              role="tab"
+              aria-selected={period === p.key}
+              onClick={() => changePeriod(p.key)}
+              className={`rounded-full px-5 py-1.5 text-sm font-semibold transition ${
+                period === p.key ? "bg-brand-700 text-cream-50" : "text-brand-700 hover:bg-brand-100"
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            aria-label="Kỳ trước"
+            onClick={() => setAnchor((a) => shiftAnchor(period, a, -1))}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-brand-200 text-brand-700 hover:bg-brand-100"
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <span className="min-w-[10.5rem] text-center text-sm font-bold text-brand-800">{range.label}</span>
+          <button
+            aria-label="Kỳ sau"
+            onClick={() => setAnchor((a) => shiftAnchor(period, a, 1))}
+            disabled={atToday}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-brand-200 text-brand-700 hover:bg-brand-100 disabled:opacity-40"
+          >
+            <ChevronRight size={18} />
+          </button>
+          {!atToday && (
+            <button
+              onClick={() => setAnchor(todayKey)}
+              className="rounded-full border border-brand-200 px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-100"
+            >
+              Về hiện tại
+            </button>
+          )}
+        </div>
+      </div>
+
+      {result?.error && <p className="rounded-xl bg-red-50 p-4 text-sm font-semibold text-red-700">{result.error}</p>}
+      {result?.truncated && !loading && (
+        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+          Kỳ này có hơn {SALES_LIMIT.toLocaleString("vi-VN")} hóa đơn, chỉ tính {SALES_LIMIT.toLocaleString("vi-VN")} hóa đơn mới nhất.
+          Hãy chọn kỳ ngắn hơn để số liệu đầy đủ.
+        </p>
+      )}
+
+      {loading ? (
+        <p className="py-8 text-center text-brand-500">Đang tải...</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Stat label="Doanh thu (đã thu)" value={formatVND(summary.revenue)} tone="green" />
+            <Stat
+              label="Chưa thu"
+              value={formatVND(summary.unpaid)}
+              sub={`${summary.unpaidOrders} hóa đơn`}
+              tone="amber"
+            />
+            <Stat label="Số hóa đơn" value={String(summary.orders)} tone="plain" />
+            <Stat
+              label="Trung bình mỗi hóa đơn"
+              value={summary.orders ? formatVND(Math.round((summary.revenue + summary.unpaid) / summary.orders)) : "—"}
+              tone="plain"
+            />
+          </div>
+          <p className="-mt-2 text-xs text-brand-500">
+            Doanh thu chỉ cộng đơn đã thanh toán. Mỗi hóa đơn tính vào ngày tạo hóa đơn, kể cả khi khách trả sau.
+          </p>
+
+          {period !== "ngay" && <DayChart rows={summary.byDay} period={period} />}
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["tat-ca", "Tất cả"],
+                  ["chua-thu", "Chưa thanh toán"],
+                  ["da-thu", "Đã thanh toán"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setFilter(key)}
+                  className={`rounded-full border px-4 py-1.5 text-sm font-medium transition ${
+                    filter === key
+                      ? "border-brand-700 bg-brand-700 text-cream-50"
+                      : "border-brand-200 bg-cream-50 text-brand-700 hover:border-brand-400"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-brand-400" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Số HĐ, tên, SĐT"
+                  className="h-9 w-44 rounded-full border border-brand-200 bg-cream-50 pl-9 pr-3 text-sm outline-none focus:border-brand-500"
+                />
+              </div>
+              <button
+                onClick={() => downloadCsv(list, fileName)}
+                disabled={list.length === 0}
+                className="flex h-9 items-center gap-1.5 rounded-full border border-brand-200 px-4 text-sm font-medium text-brand-700 hover:bg-brand-100 disabled:opacity-40"
+              >
+                <Download size={16} />
+                Tải Excel
+              </button>
+            </div>
+          </div>
+
+          {list.length === 0 ? (
+            <p className="py-8 text-center text-brand-500">Không có hóa đơn nào trong kỳ này.</p>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-brand-100">
+              <table className="w-full min-w-[34rem] text-left text-sm">
+                <thead className="bg-brand-50 text-brand-600">
+                  <tr>
+                    <th className="px-4 py-2.5 font-semibold">Số HĐ</th>
+                    <th className="px-4 py-2.5 font-semibold">Thời gian</th>
+                    <th className="px-4 py-2.5 font-semibold">Khách</th>
+                    <th className="px-4 py-2.5 text-right font-semibold">Tổng tiền</th>
+                    <th className="px-4 py-2.5 font-semibold">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((s) => {
+                    const when = whenOf(s);
+                    return (
+                      <tr
+                        key={s.id}
+                        onClick={() => setOpen(s)}
+                        className="cursor-pointer border-t border-brand-100 bg-white hover:bg-brand-50"
+                      >
+                        <td className="px-4 py-2.5 font-bold text-brand-800">#{s.saleId}</td>
+                        <td className="whitespace-nowrap px-4 py-2.5 text-brand-600">{when ? formatDateTime(when) : "—"}</td>
+                        <td className="px-4 py-2.5 text-brand-700">
+                          {s.customer ?? "—"}
+                          {s.phone && <span className="block text-xs text-brand-500">{s.phone}</span>}
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold tabular-nums text-brand-800">{formatVND(s.total)}</td>
+                        <td className="px-4 py-2.5">
+                          <PaidBadge paid={s.paid} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setOpen(null)}
+        >
+          <div className="my-auto w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex justify-end">
+              <button
+                aria-label="Đóng"
+                onClick={() => setOpen(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-brand-700 shadow"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <InvoicePaper doc={open} />
+            <button
+              disabled={saving}
+              onClick={async () => {
+                setSaving(true);
+                try {
+                  await shareOrDownloadInvoice(open);
+                } finally {
+                  setSaving(false);
+                }
+              }}
+              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white text-sm font-bold text-brand-800 shadow disabled:opacity-60"
+            >
+              <Download size={16} />
+              {saving ? "Đang tạo ảnh..." : "Tải ảnh hóa đơn"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,10 +1,9 @@
 // Vẽ hóa đơn thành ảnh PNG bằng canvas (không phụ thuộc thư viện ngoài, chạy ổn trên Safari iPhone).
 import { formatVND } from "../format";
 import { STORE_ADDRESS } from "../store";
+import { STORE_HOTLINE, STORE_LOGO, STORE_NAME } from "./storeInfo";
 import { formatDateTime } from "./time";
 import type { SaleDoc } from "./types";
-
-export const STORE_NAME = "Ông Chú U50 Ăn Sạch";
 
 const W = 600; // chiều rộng logic, ảnh thật nhân đôi cho nét
 const PAD = 32;
@@ -30,6 +29,19 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): st
   return lines.length ? lines : [""];
 }
 
+async function loadLogo(): Promise<HTMLImageElement | null> {
+  try {
+    const img = new Image();
+    img.src = STORE_LOGO;
+    await img.decode();
+    return img;
+  } catch {
+    return null; // Không tải được logo thì vẽ hóa đơn không có logo.
+  }
+}
+
+const LOGO_SIZE = 88;
+
 export async function renderInvoiceBlob(doc: SaleDoc): Promise<Blob> {
   if (typeof document !== "undefined" && "fonts" in document) {
     try {
@@ -38,6 +50,7 @@ export async function renderInvoiceBlob(doc: SaleDoc): Promise<Blob> {
       // Không đợi được font thì dùng font hệ thống.
     }
   }
+  const logo = await loadLogo();
   const family = getComputedStyle(document.body).fontFamily || "system-ui, sans-serif";
   const font = (weight: number, size: number) => `${weight} ${size}px ${family}`;
 
@@ -72,13 +85,26 @@ export async function renderInvoiceBlob(doc: SaleDoc): Promise<Blob> {
       y += 18;
     };
 
-    y += 22;
+    if (logo) {
+      if (paint) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(W / 2, y + LOGO_SIZE / 2, LOGO_SIZE / 2, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(logo, W / 2 - LOGO_SIZE / 2, y, LOGO_SIZE, LOGO_SIZE);
+        ctx.restore();
+      }
+      y += LOGO_SIZE;
+    }
+    y += 24;
     text(STORE_NAME.toUpperCase(), W / 2, 25, 800, INK, "center");
     ctx.font = font(500, 14);
     for (const l of wrap(ctx, STORE_ADDRESS, inner)) {
       y += 21;
       text(l, W / 2, 14, 500, MUTED, "center");
     }
+    y += 22;
+    text(STORE_HOTLINE, W / 2, 15, 700, INK, "center");
     y += 8;
     dashed();
 
@@ -91,6 +117,10 @@ export async function renderInvoiceBlob(doc: SaleDoc): Promise<Blob> {
     if (doc.customer) {
       y += 24;
       text(`Khách: ${doc.customer}`, PAD, 15, 600, INK);
+    }
+    if (doc.phone) {
+      y += 22;
+      text(`SĐT: ${doc.phone}`, PAD, 15, 600, INK);
     }
     y += 4;
     dashed();

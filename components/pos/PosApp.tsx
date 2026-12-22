@@ -26,6 +26,7 @@ import type { LineView, PosCategory, PosProduct, PosToday, SaleDoc, SalePayload 
 
 const PENDING_KEY = "pos-pending-v1";
 const CUSTOMERS_KEY = "pos-customers-v1";
+const GUEST_KEY = "pos-guest-v1";
 
 // Các đơn đã gửi trong phiên này, để không gửi lại khi React chạy lại effect.
 const sentThisSession = new Set<string>();
@@ -72,7 +73,11 @@ function readPending(): SaleUi | null {
     const raw = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null");
     if (raw && typeof raw.clientId === "string" && raw.payload && Array.isArray(raw.payload.items)) {
       // Đơn lưu từ bản cũ chưa có "paid": coi như chưa thanh toán.
-      const payload: SalePayload = { ...raw.payload, paid: raw.payload.paid === true };
+      const payload: SalePayload = {
+        ...raw.payload,
+        paid: raw.payload.paid === true,
+        phone: typeof raw.payload.phone === "string" ? raw.payload.phone : null,
+      };
       return { clientId: raw.clientId, payload, phase: "sending", acked: false, startedAt: Date.now() };
     }
   } catch {
@@ -100,6 +105,28 @@ function rememberCustomer(name: string | null) {
     // Không lưu được thì thôi.
   }
 }
+
+// Khách không để tên thì tự đặt "Khách 01", "Khách 02"... đếm lại mỗi ngày (theo từng máy).
+function nextGuestName(): string {
+  const date = todayKey();
+  let n = 0;
+  try {
+    const raw = JSON.parse(localStorage.getItem(GUEST_KEY) ?? "null");
+    if (raw && raw.date === date && Number.isInteger(raw.n)) n = raw.n;
+  } catch {
+    // Bắt đầu đếm lại từ 1.
+  }
+  n += 1;
+  try {
+    localStorage.setItem(GUEST_KEY, JSON.stringify({ date, n }));
+  } catch {
+    // Không lưu được thì thôi.
+  }
+  return `Khách ${String(n).padStart(2, "0")}`;
+}
+
+const AUTO_NAME = /^Khách \d+$/;
+const phoneDigits = (s: string) => s.replace(/[^\d+]/g, "");
 
 function subscribeOnline(cb: () => void) {
   window.addEventListener("online", cb);
@@ -180,7 +207,8 @@ export default function PosApp({ staffName }: { staffName: string }) {
           // Đơn đã được ghi: xóa giỏ ngay để tắt trang lúc này cũng không bán trùng.
           localStorage.removeItem(PENDING_KEY);
           clearCart();
-          rememberCustomer(sendingPayload.customer);
+          // Tên tự đặt ("Khách 01") không cần nhớ để gợi ý lần sau.
+          if (sendingPayload.customer && !AUTO_NAME.test(sendingPayload.customer)) rememberCustomer(sendingPayload.customer);
           setRecentCustomers(readCustomers());
           setSale((cur) => (cur?.clientId === sendingId ? { ...cur, phase: "done", receipt } : cur));
         } else if (snap.status === "error") {
@@ -295,12 +323,14 @@ export default function PosApp({ staffName }: { staffName: string }) {
   let hint = "";
   if (views.some((v) => v.missing)) hint = "Có mặt hàng vừa hết hoặc không còn bán, hãy xóa khỏi giỏ.";
   else if (cart.debt && !cart.customer.trim()) hint = "Nhập tên khách để ghi nợ.";
+  else if (cart.phone.trim() && phoneDigits(cart.phone).replace("+", "").length < 8) hint = "Số điện thoại chưa đủ số, hãy sửa hoặc xóa trống.";
 
   function submit() {
     if (hint || views.length === 0 || sale) return;
     const payload: SalePayload = {
       createdBy: staffName,
-      customer: cart.customer.trim() || null,
+      customer: cart.customer.trim() || nextGuestName(),
+      phone: phoneDigits(cart.phone) || null,
       paid: cart.paid && !cart.debt,
       debt: cart.debt,
       items: views.map((v) => ({
@@ -528,6 +558,7 @@ export default function PosApp({ staffName }: { staffName: string }) {
           views={views}
           total={total}
           customer={cart.customer}
+          phone={cart.phone}
           paid={cart.paid}
           debt={cart.debt}
           recentCustomers={recentCustomers}
@@ -550,6 +581,7 @@ export default function PosApp({ staffName }: { staffName: string }) {
             setCartOpen(false);
           }}
           onCustomer={cart.setCustomer}
+          onPhone={cart.setPhone}
           onPaid={cart.setPaid}
           onDebt={cart.setDebt}
           onSubmit={submit}

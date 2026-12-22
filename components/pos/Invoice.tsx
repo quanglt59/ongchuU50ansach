@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Download, LoaderCircle } from "lucide-react";
 import { formatVND } from "@/lib/format";
 import { backend } from "@/lib/pos/backend";
-import { shareOrDownloadInvoice, STORE_NAME } from "@/lib/pos/invoiceImage";
+import { shareOrDownloadInvoice } from "@/lib/pos/invoiceImage";
+import { STORE_HOTLINE, STORE_LOGO, STORE_NAME } from "@/lib/pos/storeInfo";
 import { formatDateTime } from "@/lib/pos/time";
 import { STORE_ADDRESS } from "@/lib/store";
 import type { SaleDoc } from "@/lib/pos/types";
@@ -27,8 +28,11 @@ export function InvoicePaper({ doc }: { doc: SaleDoc }) {
   return (
     <div className="mx-auto w-full max-w-md rounded-3xl bg-white px-5 pb-5 pt-6 shadow-sm ring-1 ring-brand-100">
       <div className="text-center">
-        <p className="text-lg font-black uppercase leading-tight tracking-wide text-brand-800">{STORE_NAME}</p>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={STORE_LOGO} alt="" className="mx-auto h-[72px] w-[72px] rounded-full object-cover shadow-sm" />
+        <p className="mt-3 text-lg font-black uppercase leading-tight tracking-wide text-brand-800">{STORE_NAME}</p>
         <p className="mt-1 text-xs leading-snug text-brand-500">{STORE_ADDRESS}</p>
+        <p className="mt-1 text-xs font-bold text-brand-700">{STORE_HOTLINE}</p>
       </div>
 
       <div className="my-3 border-t-2 border-dashed border-brand-200" />
@@ -38,6 +42,7 @@ export function InvoicePaper({ doc }: { doc: SaleDoc }) {
         {when && <span className="tabular-nums text-brand-500">{formatDateTime(when)}</span>}
       </div>
       {doc.customer && <p className="mt-1 text-sm font-semibold text-brand-700">Khách: {doc.customer}</p>}
+      {doc.phone && <p className="text-sm font-semibold text-brand-700">SĐT: {doc.phone}</p>}
       <div className="my-3 border-t-2 border-dashed border-brand-200" />
 
       <ul className="flex flex-col gap-2.5">

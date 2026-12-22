@@ -31,6 +31,8 @@ export interface PosBackend {
   subscribeSale(clientId: string, onData: (s: SaleSnapshot) => void, onError: (e: unknown) => void): Unsubscribe;
   /** Hóa đơn đã ghi xong của hôm nay, mới nhất trước, tối đa 50. */
   subscribeTodaySales(onData: (sales: SaleDoc[]) => void, onError: (e: unknown) => void): Unsubscribe;
+  /** TẤT CẢ hóa đơn đã ghi xong nhưng chưa thanh toán (kể cả của các ngày trước), mới nhất trước, tối đa 100. */
+  subscribeUnpaidSales(onData: (sales: SaleDoc[]) => void, onError: (e: unknown) => void): Unsubscribe;
   /** Báo "khách đã thanh toán": ghi markPaid=true lên doc, bot sẽ đặt paid=true. */
   markPaid(saleId: string): Promise<void>;
 }
@@ -79,7 +81,7 @@ function toProduct(docId: string, data: DocumentData): PosProduct {
   };
 }
 
-function toSaleDoc(id: string, data: DocumentData): SaleDoc {
+export function toSaleDoc(id: string, data: DocumentData): SaleDoc {
   const rawLines: unknown[] = Array.isArray(data.lines) ? data.lines : [];
   const lines: ReceiptLine[] = rawLines.map((l) => {
     const line = (l ?? {}) as Record<string, unknown>;
@@ -101,6 +103,7 @@ function toSaleDoc(id: string, data: DocumentData): SaleDoc {
     paid: data.paid === true,
     markPaid: data.markPaid === true,
     customer: typeof data.customer === "string" && data.customer.trim() ? data.customer.trim() : null,
+    phone: typeof data.phone === "string" && data.phone.trim() ? data.phone.trim() : null,
     doneAtMs: toMillis(data.doneAt),
     createdAtMs: toMillis(data.createdAt),
     lines,
@@ -140,6 +143,7 @@ const firebaseBackend: PosBackend = {
       createdAt: serverTimestamp(),
       createdBy: payload.createdBy,
       customer: payload.customer,
+      phone: payload.phone ?? null,
       paid: payload.paid,
       debt: payload.debt,
       items: payload.items,
@@ -191,6 +195,22 @@ const firebaseBackend: PosBackend = {
           snap.docs
             .filter((d) => d.data({ serverTimestamps: "estimate" }).status === "done")
             .map((d) => toSaleDoc(d.id, d.data({ serverTimestamps: "estimate" })))
+        );
+      },
+      onError
+    );
+  },
+
+  subscribeUnpaidSales(onData, onError) {
+    // Hai điều kiện bằng nhau nên không cần index ghép; sắp xếp mới nhất trước ở phía web.
+    const q = query(collection(db, "pos_sales"), where("status", "==", "done"), where("paid", "==", false), limit(100));
+    return onSnapshot(
+      q,
+      (snap) => {
+        onData(
+          snap.docs
+            .map((d) => toSaleDoc(d.id, d.data({ serverTimestamps: "estimate" })))
+            .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0))
         );
       },
       onError

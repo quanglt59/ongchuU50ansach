@@ -2,6 +2,7 @@
 // Không bao giờ được dùng ở bản production (xem isPosDemo trong backend.ts).
 import type { PosBackend } from "./backend";
 import { defaultPrice, formatNum, formatQty, lineAmount } from "./qty";
+import { startOfTodayMs } from "./time";
 import type { PosProduct, PosToday, ReceiptLine, SaleDoc, SalePayload, SaleSnapshot } from "./types";
 
 const p = (
@@ -49,12 +50,25 @@ const demoLine = (name: string, qtyText: string, qty: number, unit: string, pric
 
 const salesList: SaleDoc[] = [
   {
+    id: "seed-0",
+    saleId: "0998",
+    total: 0,
+    paid: false,
+    markPaid: false,
+    customer: "Anh Hùng",
+    phone: "0912345678",
+    doneAtMs: ago(60 * 27),
+    createdAtMs: ago(60 * 27),
+    lines: [demoLine("Thịt trâu gác bếp", "1 kg", 1, "kg", 850000)],
+  },
+  {
     id: "seed-3",
     saleId: "1003",
     total: 0,
     paid: false,
     markPaid: false,
     customer: "Chị Lan",
+    phone: "0987654321",
     doneAtMs: ago(18),
     createdAtMs: ago(18),
     lines: [demoLine("Nấm hương khô", "500g", 0.5, "kg", 450000), demoLine("Mộc nhĩ rừng", "300g", 0.3, "kg", 260000)],
@@ -65,7 +79,8 @@ const salesList: SaleDoc[] = [
     total: 0,
     paid: true,
     markPaid: false,
-    customer: null,
+    customer: "Khách 02",
+    phone: null,
     doneAtMs: ago(75),
     createdAtMs: ago(75),
     lines: [demoLine("Rượu men lá", "1 thùng", 1, "thùng", 1200000), demoLine("Cao ngựa", "20g", 20, "g", 12000)],
@@ -76,7 +91,8 @@ const salesList: SaleDoc[] = [
     total: 0,
     paid: true,
     markPaid: false,
-    customer: null,
+    customer: "Khách 01",
+    phone: null,
     doneAtMs: ago(140),
     createdAtMs: ago(140),
     lines: [demoLine("Thịt lợn mán", "1,5 kg", 1.5, "kg", 220000)],
@@ -92,7 +108,13 @@ const sales = new Map<string, SaleSnapshot>();
 const saleListeners = new Map<string, Set<(s: SaleSnapshot) => void>>();
 
 const emitToday = () => todayListeners.forEach((cb) => cb({ ...today }));
-const emitList = () => listListeners.forEach((cb) => cb(salesList.map((s) => ({ ...s }))));
+const todaySales = () => salesList.filter((s) => (s.createdAtMs ?? 0) >= startOfTodayMs()).map((s) => ({ ...s }));
+const unpaidSales = () => salesList.filter((s) => !s.paid).map((s) => ({ ...s }));
+const unpaidListeners = new Set<(list: SaleDoc[]) => void>();
+const emitList = () => {
+  listListeners.forEach((cb) => cb(todaySales()));
+  unpaidListeners.forEach((cb) => cb(unpaidSales()));
+};
 
 function emitSale(id: string, snap: SaleSnapshot) {
   sales.set(id, snap);
@@ -123,6 +145,7 @@ function processSale(id: string, payload: SalePayload) {
     paid: payload.paid,
     markPaid: false,
     customer: payload.customer,
+    phone: payload.phone,
     doneAtMs: Date.now(),
     createdAtMs: Date.now(),
     lines,
@@ -181,10 +204,19 @@ export const demoBackend: PosBackend = {
 
   subscribeTodaySales(onData) {
     listListeners.add(onData);
-    const t = setTimeout(() => onData(salesList.map((s) => ({ ...s }))), 300);
+    const t = setTimeout(() => onData(todaySales()), 300);
     return () => {
       clearTimeout(t);
       listListeners.delete(onData);
+    };
+  },
+
+  subscribeUnpaidSales(onData) {
+    unpaidListeners.add(onData);
+    const t = setTimeout(() => onData(unpaidSales()), 300);
+    return () => {
+      clearTimeout(t);
+      unpaidListeners.delete(onData);
     };
   },
 
