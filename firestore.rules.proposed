@@ -1,0 +1,86 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // ===== Website bán hàng online (GIỮ NGUYÊN như bản đang dùng) =====
+
+    match /products/{productId} {
+      allow read: if resource.data.isVisible == true || isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /contactMessages/{messageId} {
+      allow create: if true;
+      allow read, delete: if isAdmin();
+      allow update: if false;
+    }
+
+    match /admins/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // ===== Trang /banhang (MỚI) =====
+    // Người được vào /banhang = đã đăng nhập VÀ có tài liệu pos_staff/{uid}.
+    // Chủ cửa hàng tự tạo tài liệu này trong Firebase Console (web không ghi được).
+
+    function isPosStaff() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/pos_staff/$(request.auth.uid));
+    }
+
+    // Mỗi người chỉ đọc được tài liệu của chính mình (để web biết có quyền hay chưa).
+    match /pos_staff/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // Bot ghi (Admin SDK bỏ qua rules), web chỉ đọc.
+    match /pos_products/{productId} {
+      allow read: if isPosStaff();
+      allow write: if false;
+    }
+
+    match /pos_state/{docId} {
+      allow read: if isPosStaff();
+      allow write: if false;
+    }
+
+    // Web chỉ được TẠO đơn ở trạng thái "pending". Không sửa/xóa được.
+    // Bot (Admin SDK) cập nhật status/kết quả. Web chỉ đọc đúng đơn của mình
+    // (get theo id), không liệt kê được toàn bộ đơn.
+    match /pos_sales/{saleId} {
+      allow get: if isPosStaff();
+      allow list: if false;
+
+      allow create: if isPosStaff()
+        && saleId.size() >= 8 && saleId.size() <= 64
+        && request.resource.data.keys().hasOnly(['status', 'createdAt', 'createdBy', 'customer', 'debt', 'items'])
+        && request.resource.data.keys().hasAll(['status', 'createdAt', 'createdBy', 'customer', 'debt', 'items'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.createdBy is string
+        && request.resource.data.createdBy.size() <= 80
+        && (request.resource.data.customer == null
+            || (request.resource.data.customer is string && request.resource.data.customer.size() <= 80))
+        && request.resource.data.debt is bool
+        && (request.resource.data.debt == false || request.resource.data.customer != null)
+        && request.resource.data.items is list
+        && request.resource.data.items.size() >= 1
+        && request.resource.data.items.size() <= 60;
+
+      allow update, delete: if false;
+    }
+  }
+}

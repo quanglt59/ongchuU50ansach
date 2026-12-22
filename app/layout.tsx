@@ -4,6 +4,7 @@ import "./globals.css";
 import { CartProvider } from "@/lib/cart-context";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import SiteChrome from "@/components/SiteChrome";
 
 const beVietnam = Be_Vietnam_Pro({
   variable: "--font-be-vietnam",
@@ -26,9 +27,9 @@ export default function RootLayout({
     <html lang="vi" className={`${beVietnam.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-cream-100 text-foreground">
         <CartProvider>
-          <Header />
-          <main className="flex-1">{children}</main>
-          <Footer />
+          <SiteChrome header={<Header />} footer={<Footer />}>
+            {children}
+          </SiteChrome>
         </CartProvider>
       </body>
     </html>

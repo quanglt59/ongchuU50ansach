@@ -181,3 +181,87 @@ body {
 .tet-tree-fade {
   mask-image: linear-gradient(to bottom, #000 70%, transparent 98%);
 }
+
+/* ---------- Trang bán hàng /banhang (iPhone) ---------- */
+.pos-root {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+
+.pos-root input,
+.pos-root .select-text {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@keyframes pos-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes pos-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pos-rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.pos-sheet {
+  animation: pos-sheet-up 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.pos-backdrop,
+.pos-fade {
+  animation: pos-fade 0.2s ease-out;
+}
+
+.pos-rise {
+  animation: pos-rise 0.25s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pos-sheet,
+  .pos-backdrop,
+  .pos-fade,
+  .pos-rise {
+    animation: none;
+  }
+}
+
+/* /banhang: màn hình khóa rung khi nhập sai mã */
+@keyframes pos-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-12px); }
+  40% { transform: translateX(10px); }
+  60% { transform: translateX(-8px); }
+  80% { transform: translateX(6px); }
+}
+.pos-shake {
+  animation: pos-shake 0.45s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pos-shake {
+    animation: none;
+  }
+}
