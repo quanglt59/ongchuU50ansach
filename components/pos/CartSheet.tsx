@@ -4,30 +4,32 @@ import { useRef, useState } from "react";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import Sheet from "./Sheet";
 import { formatVND } from "@/lib/format";
-import { formatQty } from "@/lib/pos/qty";
+import { formatQty, lineKey } from "@/lib/pos/qty";
 import type { LineView } from "@/lib/pos/types";
 
 interface Props {
   views: LineView[];
   total: number;
   customer: string;
+  paid: boolean;
   debt: boolean;
   recentCustomers: string[];
   /** Lý do chưa thể chốt đơn; chuỗi rỗng nếu được phép. */
   hint: string;
   onClose: () => void;
-  onEditQty: (productId: string) => void;
-  onEditPrice: (productId: string) => void;
-  onStep: (productId: string, direction: 1 | -1) => void;
-  onRemove: (productId: string) => void;
+  onEditQty: (key: string) => void;
+  onEditPrice: (key: string) => void;
+  onStep: (key: string, direction: 1 | -1) => void;
+  onRemove: (key: string) => void;
   onClear: () => void;
   onCustomer: (value: string) => void;
+  onPaid: (value: boolean) => void;
   onDebt: (value: boolean) => void;
   onSubmit: () => void;
 }
 
 export default function CartSheet(props: Props) {
-  const { views, total, customer, debt, hint } = props;
+  const { views, total, customer, paid, debt, hint } = props;
   const [confirmClear, setConfirmClear] = useState(false);
 
   return (
@@ -55,8 +57,8 @@ export default function CartSheet(props: Props) {
       <div className="flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
         <ul className="flex flex-col gap-2.5">
           {views.map((v) => (
-            <li key={v.line.productId}>
-              <SwipeRow onDelete={() => props.onRemove(v.line.productId)}>
+            <li key={lineKey(v.line.productId, v.line.unit)}>
+              <SwipeRow onDelete={() => props.onRemove(lineKey(v.line.productId, v.line.unit))}>
                 <CartLineRow view={v} {...props} />
               </SwipeRow>
             </li>
@@ -65,23 +67,21 @@ export default function CartSheet(props: Props) {
         <p className="mt-2 px-1 text-center text-xs text-brand-400">Vuốt món sang trái để xóa</p>
 
         <div className="mt-4 rounded-2xl bg-white p-3.5 ring-1 ring-brand-100">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-base font-bold text-brand-800">Ghi nợ</p>
-              <p className="text-xs text-brand-500">Khách chưa trả tiền, cần có tên khách</p>
-            </div>
-            <button
-              role="switch"
-              aria-checked={debt}
-              aria-label="Ghi nợ"
-              onClick={() => props.onDebt(!debt)}
-              className={`relative h-8 w-[52px] shrink-0 rounded-full transition-colors ${debt ? "bg-amber-500" : "bg-brand-200"}`}
-            >
-              <span
-                className={`absolute top-0.5 h-7 w-7 rounded-full bg-white shadow transition-all ${debt ? "left-[22px]" : "left-0.5"}`}
-              />
-            </button>
-          </div>
+          <SwitchRow
+            title="Khách đã thanh toán"
+            note={paid ? "Khách trả tiền ngay lúc này" : "Tắt: tạo hóa đơn trước, khách trả sau"}
+            on={paid}
+            color="bg-brand-600"
+            onChange={props.onPaid}
+          />
+          <div className="my-3 border-t border-brand-100" />
+          <SwitchRow
+            title="Ghi nợ"
+            note="Nợ lâu dài, cần có tên khách"
+            on={debt}
+            color="bg-amber-500"
+            onChange={props.onDebt}
+          />
           <input
             value={customer}
             onChange={(e) => props.onCustomer(e.target.value)}
@@ -113,7 +113,7 @@ export default function CartSheet(props: Props) {
           onClick={props.onSubmit}
           className="mt-2 h-16 w-full rounded-2xl bg-brand-700 text-xl font-extrabold text-cream-50 shadow-md transition active:scale-[0.99] active:bg-brand-800 disabled:bg-brand-200 disabled:text-brand-400 disabled:shadow-none"
         >
-          {debt ? "Chốt đơn ghi nợ" : "Chốt đơn"}
+          {debt ? "Chốt đơn ghi nợ" : paid ? "Chốt đơn đã thanh toán" : "Chốt đơn"}
         </button>
       </div>
     </Sheet>
@@ -121,7 +121,7 @@ export default function CartSheet(props: Props) {
 }
 
 function CartLineRow({ view: v, ...p }: { view: LineView } & Props) {
-  const id = v.line.productId;
+  const id = lineKey(v.line.productId, v.line.unit);
   return (
     <div className="bg-white px-3.5 py-3">
       <div className="flex items-start justify-between gap-3">
@@ -167,11 +167,40 @@ function CartLineRow({ view: v, ...p }: { view: LineView } & Props) {
       </div>
 
       {v.missing && (
-        <p className="mt-1.5 text-xs font-semibold text-red-600">Mặt hàng không còn trong kho, hãy xóa khỏi giỏ.</p>
+        <p className="mt-1.5 text-xs font-semibold text-red-600">Mặt hàng này vừa hết hoặc không còn bán, hãy xóa khỏi giỏ.</p>
       )}
-      {v.overStock && v.product && (
-        <p className="mt-1.5 text-xs font-semibold text-red-600">Trong kho chỉ còn {formatQty(v.product.stock, v.unit)}.</p>
-      )}
+    </div>
+  );
+}
+
+function SwitchRow({
+  title,
+  note,
+  on,
+  color,
+  onChange,
+}: {
+  title: string;
+  note: string;
+  on: boolean;
+  color: string;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <p className="text-base font-bold text-brand-800">{title}</p>
+        <p className="text-xs text-brand-500">{note}</p>
+      </div>
+      <button
+        role="switch"
+        aria-checked={on}
+        aria-label={title}
+        onClick={() => onChange(!on)}
+        className={`relative h-8 w-[52px] shrink-0 rounded-full transition-colors ${on ? color : "bg-brand-200"}`}
+      >
+        <span className={`absolute top-0.5 h-7 w-7 rounded-full bg-white shadow transition-all ${on ? "left-[22px]" : "left-0.5"}`} />
+      </button>
     </div>
   );
 }

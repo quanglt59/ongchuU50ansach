@@ -1,16 +1,28 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { Lock, Search, ShoppingCart, WifiOff } from "lucide-react";
+import { Lock, Receipt, Search, ShoppingCart, WifiOff } from "lucide-react";
 import CartSheet from "./CartSheet";
-import PadSheet from "./PadSheet";
+import InvoicesSheet from "./InvoicesSheet";
+import PadSheet, { type UnitTab } from "./PadSheet";
 import SaleOverlay, { type SaleView } from "./SaleOverlay";
 import { usePosCart } from "./usePosCart";
 import { formatVND } from "@/lib/format";
 import { usePosAuth } from "@/lib/pos/auth";
 import { backend, todayKey } from "@/lib/pos/backend";
-import { formatQty, lineAmount, normalizeText, presetsFor, roundQty, stepOf } from "@/lib/pos/qty";
-import type { LineView, PosProduct, PosToday, Receipt, SalePayload } from "@/lib/pos/types";
+import {
+  defaultPrice,
+  formatNum,
+  formatQty,
+  lineAmount,
+  lineKey,
+  normalizeText,
+  presetsFor,
+  presetsForLine,
+  roundQty,
+  stepOf,
+} from "@/lib/pos/qty";
+import type { LineView, PosCategory, PosProduct, PosToday, SaleDoc, SalePayload } from "@/lib/pos/types";
 
 const PENDING_KEY = "pos-pending-v1";
 const CUSTOMERS_KEY = "pos-customers-v1";
@@ -24,19 +36,26 @@ interface SaleUi {
   phase: "sending" | "done" | "error";
   acked: boolean;
   startedAt: number;
-  receipt?: Receipt;
+  receipt?: SaleDoc;
   error?: string;
 }
 
 type PadTarget =
   | { kind: "add"; productId: string }
-  | { kind: "qty"; productId: string }
-  | { kind: "price"; productId: string };
+  | { kind: "qty"; key: string }
+  | { kind: "price"; key: string };
+
+const TABS: { id: PosCategory; label: string }[] = [
+  { id: "tuoi", label: "Đồ tươi" },
+  { id: "kho", label: "Đồ khô" },
+];
 
 // Đọc giờ hiện tại; tách riêng để dùng được trong hàm xử lý sự kiện.
 function clock(): number {
   return Date.now();
 }
+
+const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 function newClientId(): string {
   const c = globalThis.crypto;
@@ -52,7 +71,9 @@ function readPending(): SaleUi | null {
   try {
     const raw = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null");
     if (raw && typeof raw.clientId === "string" && raw.payload && Array.isArray(raw.payload.items)) {
-      return { clientId: raw.clientId, payload: raw.payload, phase: "sending", acked: false, startedAt: Date.now() };
+      // Đơn lưu từ bản cũ chưa có "paid": coi như chưa thanh toán.
+      const payload: SalePayload = { ...raw.payload, paid: raw.payload.paid === true };
+      return { clientId: raw.clientId, payload, phase: "sending", acked: false, startedAt: Date.now() };
     }
   } catch {
     // Dữ liệu hỏng: bỏ qua.
@@ -102,8 +123,10 @@ export default function PosApp({ staffName }: { staffName: string }) {
   const [productsError, setProductsError] = useState<string | null>(null);
   const [today, setToday] = useState<PosToday | null>(null);
   const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<PosCategory>("tuoi");
   const [pad, setPad] = useState<PadTarget | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [invoicesOpen, setInvoicesOpen] = useState(false);
   const [sale, setSale] = useState<SaleUi | null>(readPending);
   const [recentCustomers, setRecentCustomers] = useState<string[]>(readCustomers);
   const [now, setNow] = useState(() => Date.now());
@@ -204,6 +227,22 @@ export default function PosApp({ staffName }: { staffName: string }) {
     };
   }, [sendingId, sendingPayload, clearCart]);
 
+  // Sau khi đơn xong, vẫn theo dõi doc để hóa đơn đổi sang "Đã thanh toán" khi bot xác nhận.
+  const doneId = sale?.phase === "done" ? sale.clientId : null;
+  useEffect(() => {
+    if (!doneId) return;
+    return backend.subscribeSale(
+      doneId,
+      (snap) => {
+        const receipt = snap.receipt;
+        if (snap.status === "done" && receipt) {
+          setSale((cur) => (cur?.clientId === doneId && cur.phase === "done" ? { ...cur, receipt } : cur));
+        }
+      },
+      (err) => console.error("Không theo dõi được hóa đơn:", err)
+    );
+  }, [doneId]);
+
   const sending = sale?.phase === "sending";
   useEffect(() => {
     if (!sending) return;
@@ -216,32 +255,45 @@ export default function PosApp({ staffName }: { staffName: string }) {
 
   const views: LineView[] = cart.lines.map((line) => {
     const product = byId.get(line.productId);
-    const unit = product?.unit ?? line.unit;
-    const price = line.price ?? product?.price ?? 0;
+    const def = product ? defaultPrice(product, line.unit) : null;
+    const price = line.price ?? def ?? 0;
     return {
       line,
       product,
       name: product?.name ?? line.name,
-      unit,
+      unit: line.unit,
       price,
-      overridden: line.price !== null && line.price !== product?.price,
+      overridden: line.price !== null && line.price !== def,
       amount: lineAmount(line.qty, price),
-      overStock: product !== undefined && line.qty > product.stock,
       missing: products !== null && product === undefined,
     };
   });
   const total = views.reduce((sum, v) => sum + v.amount, 0);
-  const qtyOf = (id: string) => cart.lines.find((l) => l.productId === id)?.qty ?? 0;
 
-  const visible = useMemo(() => {
-    const q = normalizeText(query);
-    return (products ?? [])
-      .filter((p) => p.stock > 0 && (!q || normalizeText(p.name).includes(q)))
-      .sort((a, b) => a.name.localeCompare(b.name, "vi"));
-  }, [products, query]);
+  // Chỉ hiện hàng còn tồn (số tồn không bao giờ được hiển thị).
+  const sellable = useMemo(
+    () => (products ?? []).filter((p) => p.stock > 0).sort((a, b) => a.name.localeCompare(b.name, "vi")),
+    [products]
+  );
+  const counts = useMemo(
+    () => ({
+      tuoi: sellable.filter((p) => p.category === "tuoi").length,
+      kho: sellable.filter((p) => p.category === "kho").length,
+    }),
+    [sellable]
+  );
+  const q = normalizeText(query);
+  // Đang tìm kiếm thì tìm trong cả hai mục.
+  const visible = q ? sellable.filter((p) => normalizeText(p.name).includes(q)) : sellable.filter((p) => p.category === tab);
+
+  const inCartText = (productId: string) =>
+    cart.lines
+      .filter((l) => l.productId === productId)
+      .map((l) => formatQty(l.qty, l.unit))
+      .join(" + ");
 
   let hint = "";
-  if (views.some((v) => v.missing)) hint = "Có mặt hàng không còn trong kho, hãy xóa khỏi giỏ.";
+  if (views.some((v) => v.missing)) hint = "Có mặt hàng vừa hết hoặc không còn bán, hãy xóa khỏi giỏ.";
   else if (cart.debt && !cart.customer.trim()) hint = "Nhập tên khách để ghi nợ.";
 
   function submit() {
@@ -249,10 +301,12 @@ export default function PosApp({ staffName }: { staffName: string }) {
     const payload: SalePayload = {
       createdBy: staffName,
       customer: cart.customer.trim() || null,
+      paid: cart.paid && !cart.debt,
       debt: cart.debt,
       items: views.map((v) => ({
         productId: v.line.productId,
         qty: roundQty(v.line.qty),
+        unit: v.unit,
         price: v.overridden ? v.price : null,
       })),
     };
@@ -278,13 +332,36 @@ export default function PosApp({ staffName }: { staffName: string }) {
           online,
         }
       : sale.phase === "done" && sale.receipt
-        ? { phase: "done", receipt: sale.receipt, customer: sale.payload.customer, debt: sale.payload.debt }
+        ? { phase: "done", doc: sale.receipt }
         : { phase: "error", message: sale.error ?? "Bot không ghi được đơn này." };
 
-  // ---- Giao diện ----
+  // ---- Bảng nhập số lượng / giá ----
   const stale = today?.dateKey != null && today.dateKey !== todayKey();
-  const padProduct = pad ? byId.get(pad.productId) : undefined;
-  const padLine = pad ? cart.lines.find((l) => l.productId === pad.productId) : undefined;
+  const addProduct = pad?.kind === "add" ? byId.get(pad.productId) : undefined;
+  const editLine = pad && pad.kind !== "add" ? cart.lines.find((l) => lineKey(l.productId, l.unit) === pad.key) : undefined;
+  const editProduct = editLine ? byId.get(editLine.productId) : undefined;
+  const editDefault = editLine && editProduct ? defaultPrice(editProduct, editLine.unit) : undefined;
+
+  let addTabs: UnitTab[] | undefined;
+  if (addProduct?.subUnit) {
+    const hintText = `1 ${addProduct.unit} = ${formatNum(addProduct.per)} ${addProduct.subUnit}`;
+    addTabs = [
+      {
+        unit: addProduct.unit,
+        label: cap(addProduct.unit),
+        presets: presetsForLine(addProduct, addProduct.unit),
+        unitPrice: addProduct.price,
+        hint: hintText,
+      },
+      {
+        unit: addProduct.subUnit,
+        label: `${cap(addProduct.subUnit)} lẻ`,
+        presets: presetsForLine(addProduct, addProduct.subUnit),
+        unitPrice: addProduct.subPrice ?? 0,
+        hint: hintText,
+      },
+    ];
+  }
 
   return (
     <div className="pos-root fixed inset-0 flex flex-col bg-cream-100 text-brand-900">
@@ -294,25 +371,39 @@ export default function PosApp({ staffName }: { staffName: string }) {
             <h1 className="text-2xl font-extrabold leading-tight">Bán hàng</h1>
             <p className="truncate text-xs text-brand-200">{staffName}</p>
           </div>
-          <button
-            aria-label="Khóa"
-            onClick={() => lock()}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-700 active:bg-brand-600"
-          >
-            <Lock size={20} />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              aria-label="Hóa đơn hôm nay"
+              onClick={() => setInvoicesOpen(true)}
+              className="flex h-11 items-center gap-1.5 rounded-full bg-brand-700 px-3.5 text-sm font-bold active:bg-brand-600"
+            >
+              <Receipt size={20} />
+              Hóa đơn
+            </button>
+            <button
+              aria-label="Khóa"
+              onClick={() => lock()}
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-700 active:bg-brand-600"
+            >
+              <Lock size={20} />
+            </button>
+          </div>
         </div>
 
-        <div className="mt-2.5 flex items-center justify-between rounded-2xl bg-brand-900/50 px-4 py-2.5">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-brand-200">
+        <div className="mt-2.5 flex items-center justify-between gap-3 rounded-2xl bg-brand-900/50 px-4 py-2.5">
+          <div className="min-w-0">
+            <p className="truncate text-[11px] font-semibold uppercase tracking-wide text-brand-200">
               {stale ? `Ngày ${today?.dateKey?.split("-").reverse().slice(0, 2).join("/")}` : "Doanh thu hôm nay"}
             </p>
             <p className="text-xl font-extrabold tabular-nums">{today ? formatVND(today.revenue) : "—"}</p>
           </div>
-          <div className="text-right">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-brand-200">Số đơn</p>
-            <p className="text-xl font-extrabold tabular-nums">{today ? today.orders : "—"}</p>
+          <div className="shrink-0 text-right">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-brand-200">
+              Chưa thu{today && today.unpaidOrders > 0 ? ` (${today.unpaidOrders} đơn)` : ""}
+            </p>
+            <p className={`text-xl font-extrabold tabular-nums ${today && today.owing > 0 ? "text-gold-400" : ""}`}>
+              {today ? formatVND(today.owing) : "—"}
+            </p>
           </div>
         </div>
 
@@ -327,6 +418,26 @@ export default function PosApp({ staffName }: { staffName: string }) {
             autoComplete="off"
             className="h-12 w-full rounded-2xl bg-cream-50 pl-11 pr-4 text-base text-brand-800 outline-none placeholder:text-brand-400"
           />
+        </div>
+
+        <div className="mt-2.5 grid grid-cols-2 gap-1 rounded-2xl bg-brand-900/50 p-1" role="tablist">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={!q && tab === t.id}
+              onClick={() => {
+                setTab(t.id);
+                setQuery("");
+              }}
+              className={`h-11 rounded-xl text-base font-extrabold transition ${
+                !q && tab === t.id ? "bg-cream-50 text-brand-800 shadow" : "text-brand-200 active:bg-brand-700"
+              }`}
+            >
+              {t.label}
+              <span className="ml-1.5 text-xs font-bold opacity-70">{products ? counts[t.id] : ""}</span>
+            </button>
+          ))}
         </div>
       </header>
 
@@ -344,42 +455,47 @@ export default function PosApp({ staffName }: { staffName: string }) {
           <p className="py-10 text-center text-brand-500">Đang tải hàng hóa...</p>
         ) : visible.length === 0 ? (
           <p className="py-10 text-center text-brand-500">
-            {query ? "Không tìm thấy mặt hàng nào." : "Chưa có mặt hàng nào còn tồn kho."}
+            {q ? "Không tìm thấy mặt hàng nào." : `Chưa có mặt hàng nào trong mục ${TABS.find((t) => t.id === tab)?.label}.`}
           </p>
         ) : (
-          <ul className="grid grid-cols-2 gap-2.5">
-            {visible.map((p) => {
-              const inCart = qtyOf(p.id);
-              return (
-                <li key={p.id}>
-                  <button
-                    onClick={() => setPad({ kind: "add", productId: p.id })}
-                    className={`relative flex min-h-[112px] w-full flex-col justify-between rounded-2xl bg-cream-50 p-3 text-left shadow-sm ring-1 transition active:scale-[0.97] active:bg-brand-50 ${
-                      inCart > 0 ? "ring-2 ring-gold-500" : "ring-brand-100"
-                    }`}
-                  >
-                    <span
-                      className={`line-clamp-2 text-[15px] font-bold leading-snug text-brand-800 ${inCart > 0 ? "pr-14" : ""}`}
+          <>
+            {q && <p className="mb-2 px-1 text-xs font-semibold text-brand-500">Kết quả tìm trong cả hai mục</p>}
+            <ul className="grid grid-cols-2 gap-2.5">
+              {visible.map((p) => {
+                const inCart = inCartText(p.id);
+                return (
+                  <li key={p.id}>
+                    <button
+                      onClick={() => setPad({ kind: "add", productId: p.id })}
+                      className={`relative flex min-h-[112px] w-full flex-col justify-between gap-2 rounded-2xl bg-cream-50 p-3 text-left shadow-sm ring-1 transition active:scale-[0.97] active:bg-brand-50 ${
+                        inCart ? "ring-2 ring-gold-500" : "ring-brand-100"
+                      }`}
                     >
-                      {p.name}
-                    </span>
-                    <span>
-                      <span className="block text-base font-extrabold tabular-nums text-brand-700">
-                        {formatVND(p.price)}
-                        <span className="text-xs font-semibold text-brand-400">/{p.unit}</span>
+                      <span className={`line-clamp-2 text-[15px] font-bold leading-snug text-brand-800 ${inCart ? "pr-14" : ""}`}>
+                        {p.name}
                       </span>
-                      <span className="block text-xs text-brand-500">Còn {formatQty(p.stock, p.unit)}</span>
-                    </span>
-                    {inCart > 0 && (
-                      <span className="absolute right-2 top-2 rounded-full bg-gold-500 px-2 py-0.5 text-xs font-extrabold text-brand-900">
-                        {formatQty(inCart, p.unit)}
+                      <span>
+                        <span className="block text-base font-extrabold tabular-nums text-brand-700">
+                          {formatVND(p.price)}
+                          <span className="text-xs font-semibold text-brand-400">/{p.unit}</span>
+                        </span>
+                        {p.subUnit && p.subPrice !== null && (
+                          <span className="block text-xs font-semibold tabular-nums text-brand-500">
+                            {cap(p.subUnit)} lẻ {formatVND(p.subPrice)}/{p.subUnit}
+                          </span>
+                        )}
                       </span>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+                      {inCart && (
+                        <span className="absolute right-2 top-2 max-w-[60%] truncate rounded-full bg-gold-500 px-2 py-0.5 text-xs font-extrabold text-brand-900">
+                          {inCart}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
       </main>
 
@@ -412,20 +528,21 @@ export default function PosApp({ staffName }: { staffName: string }) {
           views={views}
           total={total}
           customer={cart.customer}
+          paid={cart.paid}
           debt={cart.debt}
           recentCustomers={recentCustomers}
           hint={hint}
           onClose={() => setCartOpen(false)}
-          onEditQty={(id) => setPad({ kind: "qty", productId: id })}
-          onEditPrice={(id) => setPad({ kind: "price", productId: id })}
-          onStep={(id, dir) => {
-            const v = views.find((x) => x.line.productId === id);
+          onEditQty={(key) => setPad({ kind: "qty", key })}
+          onEditPrice={(key) => setPad({ kind: "price", key })}
+          onStep={(key, dir) => {
+            const v = views.find((x) => lineKey(x.line.productId, x.line.unit) === key);
             if (!v) return;
             const step = stepOf(v.unit);
-            cart.setQty(id, Math.max(step, roundQty(v.line.qty + dir * step)));
+            cart.setQty(key, Math.max(step, roundQty(v.line.qty + dir * step)));
           }}
-          onRemove={(id) => {
-            cart.remove(id);
+          onRemove={(key) => {
+            cart.remove(key);
             if (cart.lines.length <= 1) setCartOpen(false);
           }}
           onClear={() => {
@@ -433,74 +550,82 @@ export default function PosApp({ staffName }: { staffName: string }) {
             setCartOpen(false);
           }}
           onCustomer={cart.setCustomer}
+          onPaid={cart.setPaid}
           onDebt={cart.setDebt}
           onSubmit={submit}
         />
       )}
 
-      {pad?.kind === "add" && padProduct && (
+      {pad?.kind === "add" && addProduct && (
         <PadSheet
-          key={`add-${padProduct.id}`}
-          title={padProduct.name}
-          subtitle={`${formatVND(padProduct.price)}/${padProduct.unit} · Còn ${formatQty(padProduct.stock, padProduct.unit)}`}
+          key={`add-${addProduct.id}`}
+          title={addProduct.name}
+          subtitle={
+            addProduct.subUnit && addProduct.subPrice !== null
+              ? `${formatVND(addProduct.price)}/${addProduct.unit} · ${formatVND(addProduct.subPrice)}/${addProduct.subUnit}`
+              : `${formatVND(addProduct.price)}/${addProduct.unit}`
+          }
           mode="qty"
-          unit={padProduct.unit}
-          unitPrice={padProduct.price}
-          presets={presetsFor(padProduct.unit)}
+          unit={addProduct.unit}
+          unitPrice={addProduct.price}
+          presets={presetsForLine(addProduct, addProduct.unit)}
+          unitTabs={addTabs}
           confirmLabel="Thêm vào giỏ"
-          onConfirm={(qty) => {
-            cart.add(padProduct, qty);
+          onConfirm={(qty, unit) => {
+            cart.add(addProduct.id, addProduct.name, unit, qty);
             setPad(null);
           }}
           onClose={() => setPad(null)}
         />
       )}
 
-      {pad?.kind === "qty" && padLine && (
+      {pad?.kind === "qty" && editLine && (
         <PadSheet
-          key={`qty-${padLine.productId}`}
-          title={padProduct?.name ?? padLine.name}
+          key={`qty-${pad.key}`}
+          title={editProduct?.name ?? editLine.name}
           subtitle="Sửa số lượng"
           mode="qty"
-          unit={padProduct?.unit ?? padLine.unit}
-          unitPrice={padLine.price ?? padProduct?.price}
-          presets={presetsFor(padProduct?.unit ?? padLine.unit)}
-          initial={padLine.qty}
+          unit={editLine.unit}
+          unitPrice={editLine.price ?? editDefault}
+          presets={editProduct ? presetsForLine(editProduct, editLine.unit) : presetsFor(editLine.unit)}
+          initial={editLine.qty}
           confirmLabel="Cập nhật"
           onConfirm={(qty) => {
-            cart.setQty(padLine.productId, qty);
+            cart.setQty(pad.key, qty);
             setPad(null);
           }}
           onClose={() => setPad(null)}
         />
       )}
 
-      {pad?.kind === "price" && padLine && (
+      {pad?.kind === "price" && editLine && (
         <PadSheet
-          key={`price-${padLine.productId}`}
-          title={padProduct?.name ?? padLine.name}
-          subtitle={`Giá bán mỗi ${padProduct?.unit ?? padLine.unit}`}
+          key={`price-${pad.key}`}
+          title={editProduct?.name ?? editLine.name}
+          subtitle={`Giá bán mỗi ${editLine.unit}`}
           mode="money"
-          initial={padLine.price ?? padProduct?.price}
+          initial={editLine.price ?? editDefault}
           confirmLabel="Dùng giá này"
           extra={
-            padProduct && padLine.price !== null && padLine.price !== padProduct.price
+            editDefault !== undefined && editLine.price !== null && editLine.price !== editDefault
               ? {
-                  label: `Dùng lại giá mặc định (${formatVND(padProduct.price)})`,
+                  label: `Dùng lại giá mặc định (${formatVND(editDefault)})`,
                   onClick: () => {
-                    cart.setPrice(padLine.productId, null);
+                    cart.setPrice(pad.key, null);
                     setPad(null);
                   },
                 }
               : undefined
           }
           onConfirm={(price) => {
-            cart.setPrice(padLine.productId, padProduct && price === padProduct.price ? null : price);
+            cart.setPrice(pad.key, editDefault !== undefined && price === editDefault ? null : price);
             setPad(null);
           }}
           onClose={() => setPad(null)}
         />
       )}
+
+      {invoicesOpen && <InvoicesSheet onClose={() => setInvoicesOpen(false)} />}
 
       {saleView && (
         <SaleOverlay

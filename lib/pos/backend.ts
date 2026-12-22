@@ -2,13 +2,22 @@ import {
   collection,
   doc,
   getDocFromServer,
+  limit,
   onSnapshot,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  type DocumentData,
 } from "firebase/firestore";
 import { db } from "../firebase";
 import { demoBackend } from "./demo";
-import type { PosProduct, PosToday, Receipt, SalePayload, SaleSnapshot } from "./types";
+import { formatQty } from "./qty";
+import { startOfTodayMs, toMillis } from "./time";
+import type { PosProduct, PosToday, ReceiptLine, SaleDoc, SalePayload, SaleSnapshot } from "./types";
 
 type Unsubscribe = () => void;
 
@@ -20,6 +29,10 @@ export interface PosBackend {
   /** Doc đã tồn tại trên máy chủ chưa (dùng khi ghi bị từ chối để biết đơn đã gửi trước đó). */
   saleExists(clientId: string): Promise<boolean>;
   subscribeSale(clientId: string, onData: (s: SaleSnapshot) => void, onError: (e: unknown) => void): Unsubscribe;
+  /** Hóa đơn đã ghi xong của hôm nay, mới nhất trước, tối đa 50. */
+  subscribeTodaySales(onData: (sales: SaleDoc[]) => void, onError: (e: unknown) => void): Unsubscribe;
+  /** Báo "khách đã thanh toán": ghi markPaid=true lên doc, bot sẽ đặt paid=true. */
+  markPaid(saleId: string): Promise<void>;
 }
 
 const VN_DATE = new Intl.DateTimeFormat("en-CA", {
@@ -49,31 +62,48 @@ function toDateKey(v: unknown): string | null {
   return null;
 }
 
-function toProduct(docId: string, data: Record<string, unknown>): PosProduct {
+function toProduct(docId: string, data: DocumentData): PosProduct {
+  const subUnit = typeof data.subUnit === "string" && data.subUnit.trim() ? data.subUnit.trim() : null;
+  const subPrice = Number(data.subPrice);
+  const per = Number(data.per);
   return {
     id: String(data.id ?? docId),
     name: String(data.name ?? ""),
     unit: String(data.unit ?? ""),
     price: Number(data.price ?? 0),
     stock: Number(data.stock ?? 0),
+    category: data.category === "tuoi" ? "tuoi" : "kho",
+    subUnit,
+    per: Number.isFinite(per) && per > 0 ? per : 1,
+    subPrice: subUnit && Number.isFinite(subPrice) ? subPrice : null,
   };
 }
 
-function toReceipt(saleId: string, data: Record<string, unknown>): Receipt {
-  const lines = Array.isArray(data.lines) ? data.lines : [];
+function toSaleDoc(id: string, data: DocumentData): SaleDoc {
+  const rawLines: unknown[] = Array.isArray(data.lines) ? data.lines : [];
+  const lines: ReceiptLine[] = rawLines.map((l) => {
+    const line = (l ?? {}) as Record<string, unknown>;
+    const qty = Number(line.qty ?? 0);
+    const unit = String(line.unit ?? "");
+    return {
+      name: String(line.name ?? ""),
+      qty,
+      unit,
+      qtyText: typeof line.qtyText === "string" && line.qtyText ? line.qtyText : formatQty(qty, unit),
+      price: Number(line.price ?? 0),
+      amount: Number(line.amount ?? 0),
+    };
+  });
   return {
-    saleId: String(data.saleId ?? saleId),
+    id,
+    saleId: String(data.saleId ?? id),
     total: Number(data.total ?? 0),
-    lines: lines.map((l) => {
-      const line = (l ?? {}) as Record<string, unknown>;
-      return {
-        name: String(line.name ?? ""),
-        qty: Number(line.qty ?? 0),
-        unit: String(line.unit ?? ""),
-        price: Number(line.price ?? 0),
-        amount: Number(line.amount ?? 0),
-      };
-    }),
+    paid: data.paid === true,
+    markPaid: data.markPaid === true,
+    customer: typeof data.customer === "string" && data.customer.trim() ? data.customer.trim() : null,
+    doneAtMs: toMillis(data.doneAt),
+    createdAtMs: toMillis(data.createdAt),
+    lines,
   };
 }
 
@@ -96,6 +126,8 @@ const firebaseBackend: PosBackend = {
           dateKey: toDateKey(data.date),
           orders: Number(data.orders ?? 0),
           revenue: Number(data.revenue ?? 0),
+          unpaidOrders: Number(data.unpaidOrders ?? 0),
+          owing: Number(data.owing ?? 0),
         });
       },
       onError
@@ -108,6 +140,7 @@ const firebaseBackend: PosBackend = {
       createdAt: serverTimestamp(),
       createdBy: payload.createdBy,
       customer: payload.customer,
+      paid: payload.paid,
       debt: payload.debt,
       items: payload.items,
     });
@@ -126,7 +159,7 @@ const firebaseBackend: PosBackend = {
         if (!snap.exists()) return onData({ exists: false, acked, status: "pending" });
         const data = snap.data();
         if (data.status === "done") {
-          return onData({ exists: true, acked, status: "done", receipt: toReceipt(clientId, data) });
+          return onData({ exists: true, acked, status: "done", receipt: toSaleDoc(clientId, data) });
         }
         if (data.status === "error") {
           return onData({
@@ -140,6 +173,32 @@ const firebaseBackend: PosBackend = {
       },
       onError
     );
+  },
+
+  subscribeTodaySales(onData, onError) {
+    // Lọc theo createdAt (web luôn ghi bằng serverTimestamp) để chỉ cần index một trường,
+    // rồi lấy các đơn đã "done" ở phía web.
+    const q = query(
+      collection(db, "pos_sales"),
+      where("createdAt", ">=", Timestamp.fromMillis(startOfTodayMs())),
+      orderBy("createdAt", "desc"),
+      limit(50)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        onData(
+          snap.docs
+            .filter((d) => d.data({ serverTimestamps: "estimate" }).status === "done")
+            .map((d) => toSaleDoc(d.id, d.data({ serverTimestamps: "estimate" })))
+        );
+      },
+      onError
+    );
+  },
+
+  async markPaid(saleId) {
+    await updateDoc(doc(db, "pos_sales", saleId), { markPaid: true });
   },
 };
 
