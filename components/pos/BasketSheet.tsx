@@ -5,7 +5,7 @@ import { Gift, Plus, Search, Trash2 } from "lucide-react";
 import PadSheet, { type UnitTab } from "./PadSheet";
 import Sheet from "./Sheet";
 import { formatVND } from "@/lib/format";
-import { defaultPrice, formatNum, formatQty, lineAmount, normalizeText, presetsFor, presetsForLine, roundQty } from "@/lib/pos/qty";
+import { defaultPrice, formatNum, formatQty, lineAmount, normalizeText, presetsFor, presetsForLine, roundQty, subUnitLabel } from "@/lib/pos/qty";
 import type { BasketItem, BasketTemplate, PosProduct } from "@/lib/pos/types";
 
 const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -16,7 +16,7 @@ function tabsFor(p: PosProduct): UnitTab[] | undefined {
   const hint = `1 ${p.unit} = ${formatNum(p.per)} ${p.subUnit}`;
   return [
     { unit: p.unit, label: cap(p.unit), presets: presetsForLine(p, p.unit), unitPrice: p.price, hint },
-    { unit: p.subUnit, label: `${cap(p.subUnit)} lẻ`, presets: presetsForLine(p, p.subUnit), unitPrice: p.subPrice ?? 0, hint },
+    { unit: p.subUnit, label: subUnitLabel(p.subUnit), presets: presetsForLine(p, p.subUnit), unitPrice: p.subPrice ?? 0, hint },
   ];
 }
 

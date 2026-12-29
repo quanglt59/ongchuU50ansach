@@ -80,6 +80,12 @@ export function defaultPrice(product: PosProduct, unit: string): number {
   return product.price;
 }
 
+/** Nhãn tab đơn vị lẻ: "Chai lẻ"; đơn vị có kích cỡ ("gói 50g") thì giữ nguyên, không thêm "lẻ". */
+export function subUnitLabel(sub: string): string {
+  const c = sub ? sub.charAt(0).toUpperCase() + sub.slice(1) : sub;
+  return /\d/.test(sub) ? c : `${c} lẻ`;
+}
+
 export function lineKey(productId: string, unit: string, group?: string): string {
   return group ? `${productId}|${unit}|${group}` : `${productId}|${unit}`;
 }

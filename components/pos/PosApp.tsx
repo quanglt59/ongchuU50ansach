@@ -23,6 +23,7 @@ import {
   presetsForLine,
   roundQty,
   stepOf,
+  subUnitLabel,
 } from "@/lib/pos/qty";
 import { owingOf, rangeFor, summarize } from "@/lib/pos/report";
 import type { BasketItem, BasketRef, BasketTemplate, CartLine, LineView, PosCategory, PosProduct, SaleDoc, SalePayload } from "@/lib/pos/types";
@@ -509,7 +510,7 @@ export default function PosApp({ staffName }: { staffName: string }) {
       },
       {
         unit: addProduct.subUnit,
-        label: `${cap(addProduct.subUnit)} lẻ`,
+        label: subUnitLabel(addProduct.subUnit),
         presets: presetsForLine(addProduct, addProduct.subUnit),
         unitPrice: addProduct.subPrice ?? 0,
         hint: hintText,
