@@ -14,7 +14,7 @@ import {
   type RequestRow,
   type RequestState,
 } from "@/lib/pos/adminCatalog";
-import { normalizeText } from "@/lib/pos/qty";
+import { formatNum, normalizeText } from "@/lib/pos/qty";
 import { formatDateTime } from "@/lib/pos/time";
 import type { PosProduct } from "@/lib/pos/types";
 
@@ -23,6 +23,17 @@ type Modal = { mode: "edit"; product: PosProduct } | { mode: "create" } | null;
 
 const digits = (s: string) => s.replace(/\D/g, "").slice(0, 10);
 const toNum = (s: string) => (s === "" ? null : Number(s));
+// Số lượng có thể lẻ (2,5 kg): giữ chữ số và một dấu thập phân.
+const dec = (s: string) => {
+  const t = s.replace(/[^\d.,]/g, "").replace(",", ".");
+  const i = t.indexOf(".");
+  return (i < 0 ? t : t.slice(0, i + 1) + t.slice(i + 1).replace(/\./g, "")).slice(0, 9);
+};
+const toDec = (s: string) => {
+  if (s === "" || s === ".") return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
 const newId = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}${Math.random().toString(36).slice(2)}`);
 
 function margin(price: number, cost: number | null): { text: string; loss: boolean } | null {
@@ -120,10 +131,11 @@ export default function PriceTable() {
         <p className="py-8 text-center text-brand-500">Đang tải...</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-brand-100">
-          <table className="w-full min-w-[40rem] text-left text-sm">
+          <table className="w-full min-w-[46rem] text-left text-sm">
             <thead className="bg-brand-50 text-brand-600">
               <tr>
                 <th className="px-4 py-2.5 font-semibold">Mặt hàng</th>
+                <th className="px-4 py-2.5 text-right font-semibold">Tồn kho</th>
                 <th className="px-4 py-2.5 text-right font-semibold">Giá nhập</th>
                 <th className="px-4 py-2.5 text-right font-semibold">Giá bán</th>
                 <th className="px-4 py-2.5 text-right font-semibold">Lãi mỗi đơn vị</th>
@@ -143,6 +155,9 @@ export default function PriceTable() {
                       <span className="ml-2 rounded-full bg-brand-50 px-2 py-0.5 text-xs text-brand-600">{p.category === "tuoi" ? "Đồ tươi" : "Đồ khô"}</span>
                       {p.stock <= 0 && <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Hết hàng, không hiện ở /banhang</span>}
                       <span className="block text-xs text-brand-500">mỗi {p.unit}</span>
+                    </td>
+                    <td className={`px-4 py-2.5 text-right tabular-nums ${p.stock <= 0 ? "font-bold text-amber-700" : "text-brand-700"}`}>
+                      {p.stock <= 0 ? "Hết" : `${formatNum(p.stock)} ${p.unit}`}
                     </td>
                     <td className="px-4 py-2.5 text-right tabular-nums text-brand-700">
                       {cost === null ? "—" : formatVND(cost)}
@@ -175,7 +190,7 @@ export default function PriceTable() {
               })}
               {list.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-brand-500">
+                  <td colSpan={6} className="px-4 py-8 text-center text-brand-500">
                     Không có mặt hàng nào.
                   </td>
                 </tr>
@@ -199,6 +214,9 @@ export default function PriceTable() {
                 r.price !== null ? `giá bán ${formatVND(r.price)}` : "",
                 r.cost !== null ? `giá nhập ${formatVND(r.cost)}` : "",
                 r.subPrice !== null ? `giá bán lẻ ${formatVND(r.subPrice)}` : "",
+                r.category !== null && r.type === "update" ? `nhóm ${r.category === "tuoi" ? "đồ tươi" : "đồ khô"}` : "",
+                r.stockAdd !== null ? `nhập thêm ${formatNum(r.stockAdd)}` : "",
+                r.stockSet !== null ? `đặt tồn ${formatNum(r.stockSet)}` : "",
               ]
                 .filter(Boolean)
                 .join(", ");
@@ -262,8 +280,9 @@ function ProductModal({
   onDone: (text: string) => void;
 }) {
   const editing = modal.mode === "edit" ? modal.product : null;
-  const [name, setName] = useState("");
-  const [category, setCategory] = useState<"tuoi" | "kho">("kho");
+  const [name, setName] = useState(editing?.name ?? "");
+  const [category, setCategory] = useState<"tuoi" | "kho">(editing?.category ?? "kho");
+  const [stockMode, setStockMode] = useState<"none" | "add" | "set">("none");
   const [unit, setUnit] = useState("kg");
   const [price, setPrice] = useState(editing ? String(editing.price) : "");
   const [cost, setCost] = useState(currentCost !== null ? String(currentCost) : "");
@@ -299,7 +318,7 @@ function ProductModal({
   const costN = toNum(cost);
   const subPriceN = toNum(subPrice);
   const perN = toNum(per);
-  const stockN = toNum(stock);
+  const stockN = toDec(stock);
   const unitLabel = editing ? editing.unit : unit.trim() || "đơn vị";
   const m = priceN !== null ? margin(priceN, costN) : null;
 
@@ -308,6 +327,10 @@ function ProductModal({
     if (priceN !== null && priceN !== editing.price) changes.price = priceN;
     if (costN !== null && costN !== currentCost) changes.cost = costN;
     if (editing.subUnit && subPriceN !== null && subPriceN !== editing.subPrice) changes.subPrice = subPriceN;
+    if (name.trim().length >= 2 && name.trim() !== editing.name) changes.name = name.trim();
+    if (category !== editing.category) changes.category = category;
+    if (stockMode === "add" && stockN !== null && stockN > 0) changes.stockAdd = stockN;
+    if (stockMode === "set" && stockN !== null) changes.stockSet = stockN;
   } else {
     changes = {};
   }
@@ -383,6 +406,20 @@ function ProductModal({
             </>
           )}
 
+          {editing && (
+            <>
+              <Field label="Tên sản phẩm" hint="Hóa đơn đã bán giữ nguyên tên cũ.">
+                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} className={inputCls} />
+              </Field>
+              <Field label="Nhóm">
+                <select value={category} onChange={(e) => setCategory(e.target.value as "tuoi" | "kho")} className={inputCls}>
+                  <option value="tuoi">Đồ tươi</option>
+                  <option value="kho">Đồ khô</option>
+                </select>
+              </Field>
+            </>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <Field label={`Giá nhập (mỗi ${unitLabel})`}>
               <input value={cost} onChange={(e) => setCost(digits(e.target.value))} inputMode="numeric" className={inputCls} placeholder="0" />
@@ -397,6 +434,48 @@ function ProductModal({
               Lãi mỗi {unitLabel}: {m.text}
               {m.loss ? ". Đang bán dưới giá nhập!" : ""}
             </p>
+          )}
+
+          {editing && (
+            <div className="rounded-lg border border-brand-200 bg-white p-3">
+              <p className="text-sm font-semibold text-brand-700">
+                Tồn kho hiện tại: <b className={editing.stock <= 0 ? "text-amber-700" : "text-brand-800"}>{editing.stock <= 0 ? "hết hàng" : `${formatNum(editing.stock)} ${editing.unit}`}</b>
+              </p>
+              <div className="mt-2 grid grid-cols-3 gap-1.5 text-sm font-semibold">
+                {(
+                  [
+                    ["none", "Giữ nguyên"],
+                    ["add", "Nhập thêm"],
+                    ["set", "Đặt lại số tồn"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setStockMode(key)}
+                    className={`h-9 rounded-lg border px-1 ${stockMode === key ? "border-brand-700 bg-brand-700 text-cream-50" : "border-brand-200 text-brand-700"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {stockMode !== "none" && (
+                <div className="mt-2">
+                  <input
+                    value={stock}
+                    onChange={(e) => setStock(dec(e.target.value))}
+                    inputMode="decimal"
+                    className={inputCls}
+                    placeholder={`Số lượng (${editing.unit})`}
+                  />
+                  <p className="mt-1 text-xs text-brand-500">
+                    {stockMode === "add"
+                      ? `Cộng thêm vào tồn, thành một lô mới theo giá nhập mặc định (${costN !== null ? formatVND(costN) : "chưa có"}).`
+                      : "Kiểm kê: số tồn sẽ đúng bằng số bạn nhập (nhập 0 nếu đã hết)."}
+                  </p>
+                </div>
+              )}
+            </div>
           )}
 
           {editing?.subUnit && (
@@ -425,7 +504,7 @@ function ProductModal({
                 </div>
               )}
               <Field label={`Số lượng nhập ban đầu (${unitLabel}, không bắt buộc)`} hint="Chỉ khi còn hàng thì sản phẩm mới hiện ở trang bán hàng. Bot ghi thành một lô với giá nhập ở trên.">
-                <input value={stock} onChange={(e) => setStock(digits(e.target.value).slice(0, 6))} inputMode="numeric" className={inputCls} placeholder="0" />
+                <input value={stock} onChange={(e) => setStock(dec(e.target.value))} inputMode="decimal" className={inputCls} placeholder="0" />
               </Field>
             </>
           )}

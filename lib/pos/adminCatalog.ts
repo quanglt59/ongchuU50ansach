@@ -38,6 +38,13 @@ export interface PriceChanges {
   price?: number;
   cost?: number;
   subPrice?: number;
+  /** Đổi tên (hóa đơn đã bán giữ tên cũ). */
+  name?: string;
+  category?: "tuoi" | "kho";
+  /** Nhập thêm hàng: cộng vào tồn, thành một lô mới với giá nhập mặc định hiện tại (hoặc cost nếu gửi kèm). */
+  stockAdd?: number;
+  /** Kiểm kê: đặt lại số tồn đúng bằng số này. Không gửi cùng stockAdd. */
+  stockSet?: number;
 }
 
 export interface NewProduct {
@@ -120,6 +127,9 @@ export interface RequestRow {
   price: number | null;
   cost: number | null;
   subPrice: number | null;
+  category: string | null;
+  stockAdd: number | null;
+  stockSet: number | null;
   by: string;
   atMs: number | null;
 }
@@ -144,6 +154,9 @@ export function subscribeRecentRequests(onData: (r: RequestRow[]) => void, onErr
             price: num(x.price),
             cost: num(x.cost),
             subPrice: num(x.subPrice),
+            category: typeof x.category === "string" ? x.category : null,
+            stockAdd: num(x.stockAdd),
+            stockSet: num(x.stockSet),
             by: String(x.by ?? ""),
             atMs: toMillis(x.at),
           } satisfies RequestRow;

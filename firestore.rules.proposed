@@ -72,7 +72,7 @@ service cloud.firestore {
     }
 
     // Yêu cầu sửa giá hoặc thêm sản phẩm do admin gửi; bot áp dụng rồi ghi status "done" hoặc "error".
-    // type "update": productId + ít nhất một trong price, cost, subPrice.
+    // type "update": productId + ít nhất một trong price, cost, subPrice, name, category, stockAdd (nhập thêm), stockSet (đặt lại tồn).
     // type "create": name, unit, category, price, cost (và subUnit, per, subPrice nếu đóng thùng; stock ban đầu nếu có).
     function validMoney(field) {
       return !(field in request.resource.data)
@@ -83,7 +83,7 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow create: if isAdmin()
         && requestId.size() >= 8 && requestId.size() <= 64
-        && request.resource.data.keys().hasOnly(['type', 'status', 'by', 'at', 'productId', 'name', 'unit', 'category', 'price', 'cost', 'subUnit', 'per', 'subPrice', 'stock'])
+        && request.resource.data.keys().hasOnly(['type', 'status', 'by', 'at', 'productId', 'name', 'unit', 'category', 'price', 'cost', 'subUnit', 'per', 'subPrice', 'stock', 'stockAdd', 'stockSet'])
         && request.resource.data.keys().hasAll(['type', 'status', 'by', 'at'])
         && request.resource.data.status == 'pending'
         && request.resource.data.at == request.time
@@ -93,8 +93,13 @@ service cloud.firestore {
           (request.resource.data.type == 'update'
             && request.resource.data.productId is string
             && request.resource.data.productId.size() >= 1 && request.resource.data.productId.size() <= 80
-            && request.resource.data.keys().hasAny(['price', 'cost', 'subPrice'])
-            && !request.resource.data.keys().hasAny(['name', 'unit', 'category', 'subUnit', 'per', 'stock']))
+            && request.resource.data.keys().hasAny(['price', 'cost', 'subPrice', 'name', 'category', 'stockAdd', 'stockSet'])
+            && !request.resource.data.keys().hasAny(['unit', 'subUnit', 'per', 'stock'])
+            && !(('stockAdd' in request.resource.data) && ('stockSet' in request.resource.data))
+            && (!('name' in request.resource.data) || (request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 120))
+            && (!('category' in request.resource.data) || request.resource.data.category in ['tuoi', 'kho'])
+            && (!('stockAdd' in request.resource.data) || (request.resource.data.stockAdd is number && request.resource.data.stockAdd > 0 && request.resource.data.stockAdd <= 1000000))
+            && (!('stockSet' in request.resource.data) || (request.resource.data.stockSet is number && request.resource.data.stockSet >= 0 && request.resource.data.stockSet <= 1000000)))
           ||
           (request.resource.data.type == 'create'
             && !('productId' in request.resource.data)
