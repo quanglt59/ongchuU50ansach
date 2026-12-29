@@ -97,6 +97,8 @@ export interface ReceiptLine {
   qtyText: string;
   price: number;
   amount: number;
+  /** Mã hàng (bot ghi thêm); có thì "hủy và nhập lại" khớp chính xác, không có thì khớp theo tên. */
+  productId?: string;
 }
 
 /** Hóa đơn đã được bot ghi (doc pos_sales có status "done"). */
@@ -115,6 +117,13 @@ export interface SaleDoc {
   doneAtMs: number | null;
   createdAtMs: number | null;
   lines: ReceiptLine[];
+  /** Bot đã hủy hóa đơn (status "cancelled"): không tính vào tiền bán, lợi nhuận, tiền nợ. */
+  cancelled?: boolean;
+  /** Đã gửi yêu cầu hủy, đang chờ bot xử lý. */
+  cancelRequested?: boolean;
+  cancelReason?: string | null;
+  /** Hóa đơn đã thanh toán lúc bị hủy: cần hoàn tiền cho khách. */
+  refunded?: boolean;
 }
 
 /** Trạng thái một doc pos_sales khi web lắng nghe. */

@@ -13,7 +13,7 @@ import {
   where,
   type DocumentData,
 } from "firebase/firestore";
-import { db } from "../firebase";
+import { auth, db } from "../firebase";
 import { demoBackend } from "./demo";
 import { formatQty } from "./qty";
 import { startOfTodayMs, toMillis } from "./time";
@@ -36,6 +36,8 @@ export interface PosBackend {
   subscribeUnpaidSales(onData: (sales: SaleDoc[]) => void, onError: (e: unknown) => void): Unsubscribe;
   /** Báo "khách đã thanh toán": ghi markPaid=true lên doc, bot sẽ đặt paid=true. */
   markPaid(saleId: string): Promise<void>;
+  /** Gửi yêu cầu hủy hóa đơn (kèm lý do): bot hoàn kho, hoàn giá vốn rồi đặt status "cancelled". */
+  requestCancel(saleId: string, reason: string): Promise<void>;
 }
 
 const VN_DATE = new Intl.DateTimeFormat("en-CA", {
@@ -90,6 +92,7 @@ export function toSaleDoc(id: string, data: DocumentData): SaleDoc {
     const unit = String(line.unit ?? "");
     return {
       name: String(line.name ?? ""),
+      productId: line.productId != null && line.productId !== "" ? String(line.productId) : undefined,
       qty,
       unit,
       qtyText: typeof line.qtyText === "string" && line.qtyText ? line.qtyText : formatQty(qty, unit),
@@ -108,6 +111,15 @@ export function toSaleDoc(id: string, data: DocumentData): SaleDoc {
     doneAtMs: toMillis(data.doneAt),
     createdAtMs: toMillis(data.createdAt),
     lines,
+    cancelled: data.status === "cancelled",
+    cancelRequested: data.cancelRequest != null,
+    cancelReason:
+      typeof data.cancelReason === "string" && data.cancelReason
+        ? data.cancelReason
+        : typeof data.cancelRequest?.reason === "string"
+          ? data.cancelRequest.reason
+          : null,
+    refunded: data.refunded === true,
   };
 }
 
@@ -163,7 +175,8 @@ const firebaseBackend: PosBackend = {
         const acked = !snap.metadata.hasPendingWrites;
         if (!snap.exists()) return onData({ exists: false, acked, status: "pending" });
         const data = snap.data();
-        if (data.status === "done") {
+        if (data.status === "done" || data.status === "cancelled") {
+          // Hóa đơn bị hủy vẫn là hóa đơn đã ghi xong, chỉ có thêm cờ cancelled để hiển thị.
           return onData({ exists: true, acked, status: "done", receipt: toSaleDoc(clientId, data) });
         }
         if (data.status === "error") {
@@ -194,7 +207,7 @@ const firebaseBackend: PosBackend = {
       (snap) => {
         onData(
           snap.docs
-            .filter((d) => d.data({ serverTimestamps: "estimate" }).status === "done")
+            .filter((d) => ["done", "cancelled"].includes(d.data({ serverTimestamps: "estimate" }).status))
             .map((d) => toSaleDoc(d.id, d.data({ serverTimestamps: "estimate" })))
         );
       },
@@ -220,6 +233,16 @@ const firebaseBackend: PosBackend = {
 
   async markPaid(saleId) {
     await updateDoc(doc(db, "pos_sales", saleId), { markPaid: true });
+  },
+
+  async requestCancel(saleId, reason) {
+    await updateDoc(doc(db, "pos_sales", saleId), {
+      cancelRequest: {
+        reason: reason.trim().slice(0, 200),
+        by: (auth.currentUser?.email ?? "nhân viên").slice(0, 80),
+        at: serverTimestamp(),
+      },
+    });
   },
 };
 

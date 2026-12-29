@@ -126,6 +126,7 @@ export function summarize(sales: SaleDoc[], range: Range, costs?: Map<string, Sa
   let profitUnpaid = 0;
   let missingCost = 0;
   for (const s of sales) {
+    if (s.cancelled) continue; // Hóa đơn đã hủy không tính vào số liệu nào.
     // Cùng mốc createdAt với câu truy vấn, để số liệu khớp với khoảng thời gian đã chọn.
     const when = s.createdAtMs ?? s.doneAtMs;
     if (when === null) continue;
@@ -173,7 +174,7 @@ export function owingOf(unpaid: SaleDoc[]): { amount: number; orders: number } {
   let amount = 0;
   let orders = 0;
   for (const s of unpaid) {
-    if (s.paid) continue;
+    if (s.paid || s.cancelled) continue;
     amount += s.total;
     orders += 1;
   }
@@ -197,6 +198,7 @@ export interface ProductTotals {
 export function topProducts(sales: SaleDoc[], max = 10, costs?: Map<string, SaleCost> | null): ProductTotals[] {
   const map = new Map<string, ProductTotals>();
   for (const s of sales) {
+    if (s.cancelled) continue;
     const sc = costs?.get(s.id);
     s.lines.forEach((l, i) => {
       const key = `${l.name}|${l.unit}`;
@@ -229,7 +231,7 @@ export interface Debtor {
 export function debtors(unpaid: SaleDoc[]): Debtor[] {
   const map = new Map<string, Debtor>();
   for (const s of unpaid) {
-    if (s.paid) continue;
+    if (s.paid || s.cancelled) continue;
     const customer = s.customer ?? "Khách lẻ";
     const key = `${customer}|${s.phone ?? ""}`;
     const row = map.get(key) ?? { key, customer, phone: s.phone, amount: 0, orders: 0, oldestMs: null };

@@ -23,7 +23,7 @@ import {
   stepOf,
 } from "@/lib/pos/qty";
 import { owingOf, rangeFor, summarize } from "@/lib/pos/report";
-import type { LineView, PosCategory, PosProduct, SaleDoc, SalePayload } from "@/lib/pos/types";
+import type { CartLine, LineView, PosCategory, PosProduct, SaleDoc, SalePayload } from "@/lib/pos/types";
 
 const PENDING_KEY = "pos-pending-v1";
 const CUSTOMERS_KEY = "pos-customers-v1";
@@ -156,6 +156,7 @@ export default function PosApp({ staffName }: { staffName: string }) {
   const [tab, setTab] = useState<PosCategory>("tuoi");
   const [pad, setPad] = useState<PadTarget | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [invoicesOpen, setInvoicesOpen] = useState(false);
   const [sale, setSale] = useState<SaleUi | null>(readPending);
   const [recentCustomers, setRecentCustomers] = useState<string[]>(readCustomers);
@@ -384,6 +385,42 @@ export default function PosApp({ staffName }: { staffName: string }) {
       : sale.phase === "done" && sale.receipt
         ? { phase: "done", doc: sale.receipt }
         : { phase: "error", message: sale.error ?? "Bot không ghi được đơn này." };
+
+  // "Hủy và nhập lại": đưa các món của hóa đơn cũ vào giỏ để sửa rồi chốt thành hóa đơn mới.
+  function reenter(doc: SaleDoc) {
+    const byName = new Map((products ?? []).map((p) => [normalizeText(p.name), p]));
+    const lines: CartLine[] = [];
+    const missing: string[] = [];
+    for (const l of doc.lines) {
+      const p = (l.productId ? byId.get(l.productId) : undefined) ?? byName.get(normalizeText(l.name));
+      // Đơn vị của dòng phải là đơn vị chính hoặc subUnit của hàng, nếu không thì số lượng sẽ sai nghĩa.
+      if (!p || (l.unit !== p.unit && l.unit !== p.subUnit)) {
+        missing.push(l.name);
+        continue;
+      }
+      const key = lineKey(p.id, l.unit);
+      const exist = lines.find((x) => lineKey(x.productId, x.unit) === key);
+      if (exist) {
+        exist.qty = roundQty(exist.qty + l.qty);
+        continue;
+      }
+      lines.push({ productId: p.id, name: p.name, unit: l.unit, qty: roundQty(l.qty), price: l.price === defaultPrice(p, l.unit) ? null : l.price });
+    }
+    cart.load({
+      lines,
+      customer: doc.customer && !AUTO_NAME.test(doc.customer) ? doc.customer : "",
+      phone: doc.phone ?? "",
+      paid: doc.paid,
+      debt: false,
+    });
+    setSale(null);
+    setInvoicesOpen(false);
+    setCartOpen(lines.length > 0);
+    if (missing.length > 0) {
+      setNotice(`Không tìm thấy trong danh sách hàng: ${missing.join(", ")}. Hãy thêm lại các món này.`);
+      setTimeout(() => setNotice(null), 9000);
+    }
+  }
 
   // ---- Bảng nhập số lượng / giá ----
   const addProduct = pad?.kind === "add" ? byId.get(pad.productId) : undefined;
@@ -676,12 +713,23 @@ export default function PosApp({ staffName }: { staffName: string }) {
         />
       )}
 
-      {invoicesOpen && <InvoicesSheet onClose={() => setInvoicesOpen(false)} />}
+      {invoicesOpen && <InvoicesSheet onClose={() => setInvoicesOpen(false)} onReenter={reenter} />}
+
+      {notice && (
+        <div
+          role="status"
+          onClick={() => setNotice(null)}
+          className="pos-fade fixed inset-x-3 top-[max(env(safe-area-inset-top),12px)] z-[90] rounded-2xl bg-red-600 px-4 py-3 text-sm font-semibold text-white shadow-xl"
+        >
+          {notice}
+        </div>
+      )}
 
       {saleView && (
         <SaleOverlay
           view={saleView}
           onNewSale={() => setSale(null)}
+          onReenter={reenter}
           onBackToCart={() => {
             setSale(null);
             setCartOpen(true);

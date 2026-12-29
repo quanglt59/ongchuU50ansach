@@ -143,8 +143,8 @@ export async function renderInvoiceBlob(doc: SaleDoc): Promise<Blob> {
     text(formatVND(doc.total), W - PAD, 36, 800, INK, "right");
 
     y += 26;
-    const label = doc.paid ? "ĐÃ THANH TOÁN" : "CHƯA THANH TOÁN";
-    const color = doc.paid ? "#1f6b3a" : "#a15c00";
+    const label = doc.cancelled ? "ĐÃ HỦY" : doc.paid ? "ĐÃ THANH TOÁN" : "CHƯA THANH TOÁN";
+    const color = doc.cancelled ? "#b42318" : doc.paid ? "#1f6b3a" : "#a15c00";
     if (paint) {
       ctx.font = font(800, 18);
       const w = ctx.measureText(label).width + 44;

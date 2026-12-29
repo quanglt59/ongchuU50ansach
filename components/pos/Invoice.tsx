@@ -10,14 +10,14 @@ import { formatDateTime } from "@/lib/pos/time";
 import { STORE_ADDRESS } from "@/lib/store";
 import type { SaleDoc } from "@/lib/pos/types";
 
-export function PaidBadge({ paid, className = "" }: { paid: boolean; className?: string }) {
+export function PaidBadge({ paid, cancelled = false, className = "" }: { paid: boolean; cancelled?: boolean; className?: string }) {
   return (
     <span
       className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
-        paid ? "bg-brand-100 text-brand-700" : "bg-amber-100 text-amber-800"
+        cancelled ? "bg-red-100 text-red-700" : paid ? "bg-brand-100 text-brand-700" : "bg-amber-100 text-amber-800"
       } ${className}`}
     >
-      {paid ? "Đã thanh toán" : "Chưa thanh toán"}
+      {cancelled ? "Đã hủy" : paid ? "Đã thanh toán" : "Chưa thanh toán"}
     </span>
   );
 }
@@ -70,27 +70,167 @@ export function InvoicePaper({ doc }: { doc: SaleDoc }) {
       <div className="mt-4 flex justify-center">
         <span
           className={`rounded-xl border-[3px] px-5 py-2 text-lg font-black tracking-wide ${
-            doc.paid ? "border-brand-600 text-brand-700" : "border-amber-600 text-amber-700"
+            doc.cancelled
+              ? "border-red-600 text-red-700"
+              : doc.paid
+                ? "border-brand-600 text-brand-700"
+                : "border-amber-600 text-amber-700"
           }`}
         >
-          {doc.paid ? "ĐÃ THANH TOÁN" : "CHƯA THANH TOÁN"}
+          {doc.cancelled ? "ĐÃ HỦY" : doc.paid ? "ĐÃ THANH TOÁN" : "CHƯA THANH TOÁN"}
         </span>
       </div>
+      {doc.cancelled && (
+        <p className="mt-2 text-center text-sm font-semibold text-red-700">
+          {doc.cancelReason ? `Lý do: ${doc.cancelReason}` : "Hóa đơn đã bị hủy"}
+          {doc.refunded ? " · Đã thanh toán trước đó, cần hoàn tiền cho khách" : ""}
+        </p>
+      )}
       <p className="mt-3 text-center text-sm font-semibold text-brand-500">Cảm ơn quý khách!</p>
     </div>
   );
 }
 
 /** Phiếu + công tắc "Khách đã thanh toán" + nút tải ảnh. */
-export function InvoiceBody({ doc }: { doc: SaleDoc }) {
+export function InvoiceBody({ doc, onReenter }: { doc: SaleDoc; onReenter?: (doc: SaleDoc) => void }) {
   return (
     <div className="flex flex-col gap-3">
       <InvoicePaper doc={doc} />
       <div className="mx-auto flex w-full max-w-md flex-col gap-3">
-        <PaidControl doc={doc} />
+        {!doc.cancelled && <PaidControl doc={doc} />}
         <SaveImageButton doc={doc} />
+        {doc.cancelled && onReenter && (
+          <button
+            onClick={() => onReenter(doc)}
+            className="h-12 w-full rounded-2xl bg-brand-700 text-base font-extrabold text-cream-50 active:bg-brand-800"
+          >
+            Nhập lại hóa đơn này
+          </button>
+        )}
+        <CancelControl doc={doc} onReenter={onReenter} />
       </div>
     </div>
+  );
+}
+
+const STAFF_CANCEL_WINDOW_MS = 30 * 60 * 1000;
+
+// Hủy hóa đơn bấm nhầm: nhân viên hủy được trong 30 phút sau khi chốt (kèm lý do), quá hạn thì chỉ admin hủy.
+function CancelControl({ doc, onReenter }: { doc: SaleDoc; onReenter?: (doc: SaleDoc) => void }) {
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
+  const [reenterAfter, setReenterAfter] = useState(false);
+
+  const writing = busy || doc.cancelRequested === true;
+
+  // "Hủy và nhập lại": chờ bot xác nhận hủy xong rồi mới đưa các món vào giỏ.
+  useEffect(() => {
+    if (reenterAfter && doc.cancelled && onReenter) onReenter(doc);
+  }, [reenterAfter, doc, onReenter]);
+
+  useEffect(() => {
+    if (!writing) return;
+    const t = setTimeout(() => setSlow(true), 30000);
+    return () => clearTimeout(t);
+  }, [writing]);
+
+  function start() {
+    setError(null);
+    if (doc.createdAtMs !== null && Date.now() - doc.createdAtMs > STAFF_CANCEL_WINDOW_MS) {
+      setError("Đã quá 30 phút kể từ lúc chốt đơn, chỉ admin được hủy hóa đơn này.");
+      return;
+    }
+    setAsking(true);
+  }
+
+  async function send(thenReenter = false) {
+    if (reason.trim().length < 2) return;
+    setAsking(false);
+    setReenterAfter(thenReenter);
+    setBusy(true);
+    try {
+      await backend.requestCancel(doc.id, reason);
+    } catch (err) {
+      console.error("Không gửi được yêu cầu hủy hóa đơn:", err);
+      setBusy(false);
+      const denied = (err as { code?: string })?.code === "permission-denied";
+      setError(
+        denied
+          ? "Không hủy được: đã quá 30 phút hoặc hóa đơn đã được xử lý. Hãy nhờ admin hủy."
+          : "Không gửi được yêu cầu. Kiểm tra mạng rồi thử lại."
+      );
+    }
+  }
+
+  // Giữ component này trong trang cho tới khi bước "nhập lại" chạy xong; hóa đơn đã hủy thì không hiện nút.
+  if (doc.cancelled) return null;
+
+  if (writing) {
+    return (
+      <p className="flex items-center justify-center gap-2 rounded-2xl bg-red-50 px-4 py-3 text-sm font-bold text-red-700">
+        <LoaderCircle size={16} className="animate-spin" />
+        {slow ? "Bot phản hồi chậm hơn bình thường, vui lòng chờ thêm." : "Đang hủy hóa đơn..."}
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <button
+        onClick={start}
+        className="h-12 w-full rounded-2xl border-2 border-red-200 bg-white text-base font-bold text-red-600 active:bg-red-50"
+      >
+        Hủy hóa đơn này
+      </button>
+      {error && <p className="text-center text-sm font-semibold text-red-600">{error}</p>}
+
+      {asking && (
+        <div className="pos-fade fixed inset-0 z-[80] flex items-center justify-center bg-black/50 px-6" role="alertdialog" aria-modal="true">
+          <div className="w-full max-w-sm rounded-3xl bg-cream-50 p-5 shadow-2xl">
+            <h3 className="text-xl font-extrabold text-brand-800">Hủy hóa đơn #{doc.saleId}</h3>
+            <p className="mt-2 text-sm text-brand-700">
+              Hóa đơn sẽ bị hủy, hàng được cộng lại vào kho và không tính vào tiền bán. Không hoàn tác được.
+              {doc.paid ? " Khách đã trả tiền, nhớ hoàn tiền cho khách." : ""}
+            </p>
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={200}
+              autoFocus
+              placeholder="Lý do (ví dụ: bấm nhầm số lượng)"
+              className="mt-3 h-12 w-full rounded-xl border border-brand-200 bg-white px-3 text-base outline-none focus:border-brand-500"
+            />
+            {onReenter && (
+              <button
+                onClick={() => send(true)}
+                disabled={reason.trim().length < 2}
+                className="mt-4 h-14 w-full rounded-2xl bg-brand-700 text-lg font-extrabold text-cream-50 disabled:opacity-40 active:bg-brand-800"
+              >
+                Hủy và nhập lại
+              </button>
+            )}
+            <div className={`${onReenter ? "mt-2" : "mt-4"} grid grid-cols-2 gap-3`}>
+              <button
+                onClick={() => setAsking(false)}
+                className="h-14 rounded-2xl bg-brand-100 text-lg font-extrabold text-brand-800 active:bg-brand-200"
+              >
+                Không hủy
+              </button>
+              <button
+                onClick={() => send(false)}
+                disabled={reason.trim().length < 2}
+                className="h-14 rounded-2xl bg-red-600 text-lg font-extrabold text-white disabled:opacity-40 active:bg-red-700"
+              >
+                {onReenter ? "Chỉ hủy" : "Hủy hóa đơn"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

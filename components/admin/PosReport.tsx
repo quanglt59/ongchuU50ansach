@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Search, X } from "lucide-react";
 import { InvoicePaper, PaidBadge } from "@/components/pos/Invoice";
 import { formatVND } from "@/lib/format";
-import { fetchCosts, fetchSalesBetween, fetchUnpaidSales, SALES_LIMIT } from "@/lib/pos/adminSales";
+import { fetchCosts, fetchSalesBetween, fetchUnpaidSales, requestCancelSale, SALES_LIMIT } from "@/lib/pos/adminSales";
 import { shareOrDownloadInvoice } from "@/lib/pos/invoiceImage";
 import {
   costOf,
@@ -30,7 +30,7 @@ const PERIODS: { key: Period; label: string }[] = [
   { key: "thang", label: "Tháng" },
 ];
 
-type Filter = "tat-ca" | "chua-thu" | "da-thu";
+type Filter = "tat-ca" | "chua-thu" | "da-thu" | "da-huy";
 
 interface Result {
   key: string;
@@ -59,7 +59,7 @@ function downloadCsv(sales: SaleDoc[], name: string, costs: Map<string, SaleCost
       s.total,
       costOf(s, costs) ?? "",
       profitOf(s, costs) ?? "",
-      s.paid ? "Đã thanh toán" : "Chưa thanh toán",
+      s.cancelled ? "Đã hủy" : s.paid ? "Đã thanh toán" : "Chưa thanh toán",
       s.lines.map((l) => `${l.name} ${l.qtyText} x ${l.price}`).join("; "),
     ];
   });
@@ -170,6 +170,81 @@ function CostBox({ doc, cost, loaded }: { doc: SaleDoc; cost: SaleCost | undefin
   );
 }
 
+// Admin hủy hóa đơn (bất kể đã quá 30 phút hay đã thanh toán), kèm lý do.
+function AdminCancel({ doc, onRequested }: { doc: SaleDoc; onRequested: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (doc.cancelled) {
+    return (
+      <p className="mt-3 rounded-2xl bg-red-50 p-3 text-center text-sm font-semibold text-red-700">
+        Hóa đơn đã hủy{doc.cancelReason ? `: ${doc.cancelReason}` : ""}
+        {doc.refunded ? " · đã thanh toán trước đó, cần hoàn tiền cho khách" : ""}
+      </p>
+    );
+  }
+  if (doc.cancelRequested) {
+    return <p className="mt-3 rounded-2xl bg-red-50 p-3 text-center text-sm font-semibold text-red-700">Đã gửi yêu cầu hủy, bot đang xử lý...</p>;
+  }
+
+  async function send() {
+    setBusy(true);
+    setError(null);
+    try {
+      await requestCancelSale(doc.id, reason);
+      setAsking(false);
+      onRequested();
+    } catch (err) {
+      console.error("Không gửi được yêu cầu hủy:", err);
+      setError("Không gửi được yêu cầu hủy (kiểm tra mạng hoặc rules mới đã publish chưa).");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-3">
+      {!asking ? (
+        <button
+          onClick={() => setAsking(true)}
+          className="flex h-11 w-full items-center justify-center rounded-xl border-2 border-red-200 bg-white text-sm font-bold text-red-600"
+        >
+          Hủy hóa đơn này
+        </button>
+      ) : (
+        <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-red-100">
+          <p className="text-sm text-brand-700">
+            Hóa đơn #{doc.saleId} sẽ bị hủy, hàng được cộng lại vào kho và không tính vào tiền bán, lợi nhuận. Không hoàn tác được.
+            {doc.paid ? " Khách đã trả tiền, nhớ hoàn tiền cho khách." : ""}
+          </p>
+          <input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            maxLength={200}
+            placeholder="Lý do hủy (bắt buộc)"
+            className="mt-3 h-10 w-full rounded-lg border border-brand-200 px-3 text-sm outline-none focus:border-brand-500"
+          />
+          {error && <p className="mt-2 text-sm font-semibold text-red-600">{error}</p>}
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button onClick={() => setAsking(false)} className="h-10 rounded-lg bg-brand-100 text-sm font-bold text-brand-800">
+              Không hủy
+            </button>
+            <button
+              onClick={send}
+              disabled={busy || reason.trim().length < 2}
+              className="h-10 rounded-lg bg-red-600 text-sm font-bold text-white disabled:opacity-40"
+            >
+              {busy ? "Đang gửi..." : "Hủy hóa đơn"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function PosReport() {
   const [period, setPeriod] = useState<Period>("tuan");
   const [anchor, setAnchor] = useState(() => dayKeyOf(startOfTodayMs()));
@@ -178,6 +253,7 @@ export default function PosReport() {
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<SaleDoc | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [unpaidAll, setUnpaidAll] = useState<{ sales: SaleDoc[]; truncated: boolean } | null>(null);
 
   const range: Range = useMemo(() => rangeFor(period, anchor), [period, anchor]);
@@ -214,7 +290,7 @@ export default function PosReport() {
     return () => {
       cancelled = true;
     };
-  }, [range.startMs, range.endMs, rangeKey]);
+  }, [range.startMs, range.endMs, rangeKey, reloadTick]);
 
   // Tiền chưa thu của MỌI ngày: cùng truy vấn và công thức với ô "Chưa thu" ở đầu trang /banhang.
   useEffect(() => {
@@ -234,6 +310,7 @@ export default function PosReport() {
   const costs = loading ? null : (result?.costs ?? null);
   const summary = useMemo(() => summarize(sales, range, costs), [sales, range, costs]);
 
+  const cancelledCount = useMemo(() => sales.filter((s) => s.cancelled).length, [sales]);
   const owingAll = useMemo(() => (unpaidAll ? owingOf(unpaidAll.sales) : null), [unpaidAll]);
   const debtorList = useMemo(() => (unpaidAll ? debtorsOf(unpaidAll.sales) : []), [unpaidAll]);
   const products = useMemo(() => topProducts(sales, 10, costs), [sales, costs]);
@@ -241,6 +318,11 @@ export default function PosReport() {
   const list = useMemo(() => {
     const term = search.trim().toLowerCase();
     return sales.filter((s) => {
+      if (filter === "da-huy") {
+        if (!s.cancelled) return false;
+      } else if (s.cancelled) {
+        return false; // Hóa đơn đã hủy chỉ hiện ở bộ lọc "Đã hủy".
+      }
       if (filter === "chua-thu" && s.paid) return false;
       if (filter === "da-thu" && !s.paid) return false;
       if (!term) return true;
@@ -343,7 +425,12 @@ export default function PosReport() {
               sub={`${summary.unpaidOrders} hóa đơn${summary.profit !== null && summary.profitUnpaid !== 0 ? ` · lãi dự kiến ${formatVND(summary.profitUnpaid)}` : ""}`}
               tone="amber"
             />
-            <Stat label="Số hóa đơn" value={String(summary.orders)} tone="plain" />
+            <Stat
+              label="Số hóa đơn"
+              value={String(summary.orders)}
+              sub={cancelledCount > 0 ? `${cancelledCount} hóa đơn đã hủy (không tính)` : undefined}
+              tone="plain"
+            />
           </div>
           <p className="-mt-2 text-xs text-brand-500">
             Tiền bán là giá bán khách đã trả. Lợi nhuận = tiền bán - giá vốn (theo giá nhập). Chỉ cộng đơn đã thanh toán; mỗi hóa đơn tính vào ngày tạo hóa đơn.
@@ -413,6 +500,7 @@ export default function PosReport() {
                   ["tat-ca", "Tất cả"],
                   ["chua-thu", "Chưa thanh toán"],
                   ["da-thu", "Đã thanh toán"],
+                  ["da-huy", `Đã hủy${cancelledCount > 0 ? ` (${cancelledCount})` : ""}`],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -479,12 +567,14 @@ export default function PosReport() {
                           {s.customer ?? "—"}
                           {s.phone && <span className="block text-xs text-brand-500">{s.phone}</span>}
                         </td>
-                        <td className="px-4 py-2.5 text-right font-bold tabular-nums text-brand-800">{formatVND(s.total)}</td>
+                        <td className={`px-4 py-2.5 text-right font-bold tabular-nums ${s.cancelled ? "text-brand-400 line-through" : "text-brand-800"}`}>
+                          {formatVND(s.total)}
+                        </td>
                         <td className="px-4 py-2.5 text-right tabular-nums text-brand-700">
                           {profitOf(s, costs) === null ? "—" : formatVND(profitOf(s, costs) ?? 0)}
                         </td>
                         <td className="px-4 py-2.5">
-                          <PaidBadge paid={s.paid} />
+                          <PaidBadge paid={s.paid} cancelled={s.cancelled} />
                         </td>
                       </tr>
                     );
@@ -515,6 +605,15 @@ export default function PosReport() {
             </div>
             <InvoicePaper doc={open} />
             <CostBox doc={open} cost={result?.costs?.get(open.id)} loaded={costs !== null} />
+            <AdminCancel
+              doc={open}
+              onRequested={() => {
+                setOpen({ ...open, cancelRequested: true });
+                // Bot hủy trong vài giây: đọc lại danh sách sau đó.
+                setTimeout(() => setReloadTick((n) => n + 1), 3000);
+                setTimeout(() => setReloadTick((n) => n + 1), 8000);
+              }}
+            />
             <button
               disabled={saving}
               onClick={async () => {

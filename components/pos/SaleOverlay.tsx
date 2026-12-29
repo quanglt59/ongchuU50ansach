@@ -13,16 +13,18 @@ export type SaleView =
 export default function SaleOverlay({
   view,
   onNewSale,
+  onReenter,
   onBackToCart,
 }: {
   view: SaleView;
   onNewSale: () => void;
+  onReenter: (doc: SaleDoc) => void;
   onBackToCart: () => void;
 }) {
   return (
     <div className="pos-fade fixed inset-0 z-[60] flex flex-col bg-cream-100 pb-[max(env(safe-area-inset-bottom),16px)] pt-[max(env(safe-area-inset-top),16px)]">
       {view.phase === "sending" && <Sending view={view} />}
-      {view.phase === "done" && <Done view={view} onNewSale={onNewSale} />}
+      {view.phase === "done" && <Done view={view} onNewSale={onNewSale} onReenter={onReenter} />}
       {view.phase === "error" && <Failed message={view.message} onBack={onBackToCart} />}
     </div>
   );
@@ -54,9 +56,11 @@ function Sending({ view }: { view: Extract<SaleView, { phase: "sending" }> }) {
 function Done({
   view,
   onNewSale,
+  onReenter,
 }: {
   view: Extract<SaleView, { phase: "done" }>;
   onNewSale: () => void;
+  onReenter: (doc: SaleDoc) => void;
 }) {
   return (
     <>
@@ -66,7 +70,7 @@ function Done({
       </div>
 
       <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-3 pt-2">
-        <InvoiceBody doc={view.doc} />
+        <InvoiceBody doc={view.doc} onReenter={onReenter} />
       </div>
 
       <div className="shrink-0 px-4 pt-2">

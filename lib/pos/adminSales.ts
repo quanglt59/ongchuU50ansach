@@ -1,6 +1,7 @@
 // Chỉ dùng trong /admin: đọc hóa đơn cửa hàng theo khoảng thời gian (rules cho admin đọc pos_sales).
 import { collection, documentId, getDocs, limit, orderBy, query, Timestamp, where, type DocumentData } from "firebase/firestore";
-import { db } from "../firebase";
+import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { auth, db } from "../firebase";
 import { toSaleDoc } from "./backend";
 import { UNPAID_LIMIT } from "./report";
 import type { SaleCost, SaleDoc } from "./types";
@@ -18,7 +19,7 @@ export async function fetchSalesBetween(startMs: number, endMs: number): Promise
       limit(SALES_LIMIT)
     )
   );
-  const sales = snap.docs.filter((d) => d.data().status === "done").map((d) => toSaleDoc(d.id, d.data()));
+  const sales = snap.docs.filter((d) => d.data().status === "done" || d.data().status === "cancelled").map((d) => toSaleDoc(d.id, d.data()));
   return { sales, truncated: snap.size >= SALES_LIMIT };
 }
 
@@ -55,4 +56,15 @@ export async function fetchCosts(ids: string[]): Promise<Map<string, SaleCost>> 
     })
   );
   return map;
+}
+
+/** Admin gửi yêu cầu hủy hóa đơn (bot sẽ hoàn kho, hoàn giá vốn rồi đặt status "cancelled"). */
+export async function requestCancelSale(saleId: string, reason: string): Promise<void> {
+  await updateDoc(doc(db, "pos_sales", saleId), {
+    cancelRequest: {
+      reason: reason.trim().slice(0, 200),
+      by: (auth.currentUser?.email ?? "admin").slice(0, 80),
+      at: serverTimestamp(),
+    },
+  });
 }

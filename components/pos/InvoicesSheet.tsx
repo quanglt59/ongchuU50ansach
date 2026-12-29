@@ -21,7 +21,7 @@ function describeError(err: unknown): string {
 
 // Hóa đơn: tab "Hôm nay" (đã ghi xong, mới nhất trước, tối đa 50) và tab "Chưa thanh toán"
 // (mọi ngày). Chạm để mở hóa đơn; có nút quay lại danh sách.
-export default function InvoicesSheet({ onClose }: { onClose: () => void }) {
+export default function InvoicesSheet({ onClose, onReenter }: { onClose: () => void; onReenter: (doc: SaleDoc) => void }) {
   const [tab, setTab] = useState<Tab>("today");
   const [today, setToday] = useState<SaleDoc[] | null>(null);
   const [unpaid, setUnpaid] = useState<SaleDoc[] | null>(null);
@@ -124,7 +124,7 @@ export default function InvoicesSheet({ onClose }: { onClose: () => void }) {
 
       <div className="flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
         {open ? (
-          <InvoiceBody doc={open} />
+          <InvoiceBody doc={open} onReenter={onReenter} />
         ) : error ? (
           <p className="rounded-2xl bg-red-50 p-4 text-base font-semibold text-red-700">{error}</p>
         ) : list === null ? (
@@ -155,13 +155,15 @@ export default function InvoicesSheet({ onClose }: { onClose: () => void }) {
                         )}
                       </span>
                       <span className="mt-1 flex items-center gap-2">
-                        <PaidBadge paid={s.paid} />
+                        <PaidBadge paid={s.paid} cancelled={s.cancelled} />
                         {s.customer && <span className="truncate text-sm text-brand-500">{s.customer}</span>}
                       </span>
                       {s.phone && <span className="mt-0.5 block text-sm text-brand-500">{s.phone}</span>}
                     </span>
                     <span className="flex shrink-0 items-center gap-1">
-                      <span className="text-lg font-extrabold tabular-nums text-brand-800">{formatVND(s.total)}</span>
+                      <span className={`text-lg font-extrabold tabular-nums ${s.cancelled ? "text-brand-400 line-through" : "text-brand-800"}`}>
+                        {formatVND(s.total)}
+                      </span>
                       <ChevronRight size={20} className="text-brand-300" />
                     </span>
                   </button>

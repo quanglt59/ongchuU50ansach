@@ -85,6 +85,8 @@ export function usePosCart() {
   const setPaid = useCallback((paid: boolean) => setState((s) => ({ ...s, paid, debt: paid ? false : s.debt })), []);
   const setDebt = useCallback((debt: boolean) => setState((s) => ({ ...s, debt, paid: debt ? false : s.paid })), []);
   const clear = useCallback(() => setState(EMPTY), []);
+  // Thay toàn bộ giỏ (dùng khi "hủy và nhập lại" một hóa đơn).
+  const load = useCallback((next: CartState) => setState(next), []);
 
-  return { ...state, add, setQty, setPrice, remove, setCustomer, setPhone, setPaid, setDebt, clear };
+  return { ...state, add, setQty, setPrice, remove, setCustomer, setPhone, setPaid, setDebt, clear, load };
 }

@@ -109,7 +109,7 @@ const saleListeners = new Map<string, Set<(s: SaleSnapshot) => void>>();
 
 const emitToday = () => todayListeners.forEach((cb) => cb({ ...today }));
 const todaySales = () => salesList.filter((s) => (s.createdAtMs ?? 0) >= startOfTodayMs()).map((s) => ({ ...s }));
-const unpaidSales = () => salesList.filter((s) => !s.paid).map((s) => ({ ...s }));
+const unpaidSales = () => salesList.filter((s) => !s.paid && !s.cancelled).map((s) => ({ ...s }));
 const unpaidListeners = new Set<(list: SaleDoc[]) => void>();
 const emitList = () => {
   listListeners.forEach((cb) => cb(todaySales()));
@@ -236,6 +236,22 @@ export const demoBackend: PosBackend = {
         owing: Math.max(0, today.owing - doc.total),
       };
       emitToday();
+      emitList();
+      emitSale(saleId, { exists: true, acked: true, status: "done", receipt: { ...doc } });
+    }, 1800);
+  },
+
+  async requestCancel(saleId, reason) {
+    const doc = salesList.find((s) => s.id === saleId);
+    if (!doc || doc.cancelled) return;
+    doc.cancelRequested = true;
+    doc.cancelReason = reason;
+    emitList();
+    emitSale(saleId, { exists: true, acked: true, status: "done", receipt: { ...doc } });
+    // Bot hủy sau một lúc: hoàn kho, đặt status "cancelled".
+    setTimeout(() => {
+      doc.cancelled = true;
+      doc.refunded = doc.paid;
       emitList();
       emitSale(saleId, { exists: true, acked: true, status: "done", receipt: { ...doc } });
     }, 1800);

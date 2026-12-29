@@ -65,10 +65,24 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Yêu cầu hủy hóa đơn do web gửi: cancelRequest = { reason, by, at }.
+    function validCancelRequest() {
+      return request.resource.data.cancelRequest is map
+        && request.resource.data.cancelRequest.keys().hasOnly(['reason', 'by', 'at'])
+        && request.resource.data.cancelRequest.keys().hasAll(['reason', 'by', 'at'])
+        && request.resource.data.cancelRequest.reason is string
+        && request.resource.data.cancelRequest.reason.size() >= 1
+        && request.resource.data.cancelRequest.reason.size() <= 200
+        && request.resource.data.cancelRequest.by is string
+        && request.resource.data.cancelRequest.by.size() <= 80
+        && request.resource.data.cancelRequest.at == request.time;
+    }
+
     // Đơn bán hàng:
     // - Nhân viên đọc được (get và list) để hiện hóa đơn và danh sách hóa đơn hôm nay.
     // - Admin (tài khoản trong collection admins) cũng đọc được, để xem doanh thu theo tuần, tháng ở /admin/doanh-thu.
     // - Chỉ được TẠO đơn mới với status "pending" và paid là true/false.
+    // - Hủy hóa đơn: nhân viên trong 30 phút sau khi chốt, admin bất cứ lúc nào (chỉ ghi cancelRequest, bot mới đổi status).
     // - Chỉ được CẬP NHẬT một việc: báo "khách đã thanh toán" (markPaid = true) trên hóa đơn bot đã ghi xong
     //   (status "done") và chưa thanh toán. Bot (Admin SDK) mới là bên đặt paid = true.
     // - Không ai xóa được từ web.
@@ -97,9 +111,26 @@ service cloud.firestore {
 
       allow update: if isPosStaff()
         && resource.data.status == 'done'
+        && !('cancelRequest' in resource.data)
         && resource.data.get('paid', false) != true
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['markPaid'])
         && request.resource.data.markPaid == true;
+
+      // Nhân viên hủy hóa đơn bấm nhầm: trong 30 phút kể từ lúc chốt (createdAt do máy chủ ghi), kèm lý do.
+      allow update: if isPosStaff()
+        && resource.data.status == 'done'
+        && !('cancelRequest' in resource.data)
+        && resource.data.createdAt is timestamp
+        && request.time < resource.data.createdAt + duration.value(30, 'm')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelRequest'])
+        && validCancelRequest();
+
+      // Admin hủy hóa đơn bất cứ lúc nào (kể cả đã thanh toán), kèm lý do.
+      allow update: if isAdmin()
+        && resource.data.status == 'done'
+        && !('cancelRequest' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelRequest'])
+        && validCancelRequest();
 
       allow delete: if false;
     }
