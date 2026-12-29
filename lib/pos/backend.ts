@@ -73,7 +73,7 @@ function toDateKey(v: unknown): string | null {
   return null;
 }
 
-function toProduct(docId: string, data: DocumentData): PosProduct {
+export function toProduct(docId: string, data: DocumentData): PosProduct {
   const subUnit = typeof data.subUnit === "string" && data.subUnit.trim() ? data.subUnit.trim() : null;
   const subPrice = Number(data.subPrice);
   const per = Number(data.per);

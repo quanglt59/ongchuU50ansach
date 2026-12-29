@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LayoutDashboard, Package, ClipboardList, Mail, LogOut, Store } from "lucide-react";
+import { LayoutDashboard, Package, ClipboardList, Mail, LogOut, Store, Tags } from "lucide-react";
 import { useAdminAuth } from "@/lib/auth-context";
 
 const LINKS = [
@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/admin/san-pham", label: "Sản phẩm", icon: Package },
   { href: "/admin/don-hang", label: "Đơn hàng", icon: ClipboardList },
   { href: "/admin/doanh-thu", label: "Bán tại cửa hàng", icon: Store },
+  { href: "/admin/bang-gia", label: "Bảng giá", icon: Tags },
   { href: "/admin/lien-he", label: "Liên hệ", icon: Mail },
 ];
 

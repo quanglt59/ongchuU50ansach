@@ -65,6 +65,55 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Giá nhập mặc định hiện tại của từng mặt hàng (bot ghi, cùng id với pos_products). CHỈ admin đọc.
+    match /pos_import_prices/{productId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Yêu cầu sửa giá hoặc thêm sản phẩm do admin gửi; bot áp dụng rồi ghi status "done" hoặc "error".
+    // type "update": productId + ít nhất một trong price, cost, subPrice.
+    // type "create": name, unit, category, price, cost (và subUnit, per, subPrice nếu đóng thùng; stock ban đầu nếu có).
+    function validMoney(field) {
+      return !(field in request.resource.data)
+        || (request.resource.data[field] is int && request.resource.data[field] >= 0 && request.resource.data[field] <= 1000000000);
+    }
+
+    match /pos_product_requests/{requestId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && requestId.size() >= 8 && requestId.size() <= 64
+        && request.resource.data.keys().hasOnly(['type', 'status', 'by', 'at', 'productId', 'name', 'unit', 'category', 'price', 'cost', 'subUnit', 'per', 'subPrice', 'stock'])
+        && request.resource.data.keys().hasAll(['type', 'status', 'by', 'at'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.at == request.time
+        && request.resource.data.by is string && request.resource.data.by.size() <= 80
+        && validMoney('price') && validMoney('cost') && validMoney('subPrice')
+        && (
+          (request.resource.data.type == 'update'
+            && request.resource.data.productId is string
+            && request.resource.data.productId.size() >= 1 && request.resource.data.productId.size() <= 80
+            && request.resource.data.keys().hasAny(['price', 'cost', 'subPrice'])
+            && !request.resource.data.keys().hasAny(['name', 'unit', 'category', 'subUnit', 'per', 'stock']))
+          ||
+          (request.resource.data.type == 'create'
+            && !('productId' in request.resource.data)
+            && request.resource.data.name is string
+            && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 120
+            && request.resource.data.unit is string
+            && request.resource.data.unit.size() >= 1 && request.resource.data.unit.size() <= 20
+            && request.resource.data.category in ['tuoi', 'kho']
+            && request.resource.data.keys().hasAll(['price', 'cost'])
+            && (('subUnit' in request.resource.data) == ('per' in request.resource.data))
+            && (('per' in request.resource.data) == ('subPrice' in request.resource.data))
+            && (!('per' in request.resource.data) || (request.resource.data.per is number && request.resource.data.per > 0 && request.resource.data.per <= 1000))
+            && (!('subUnit' in request.resource.data) || (request.resource.data.subUnit is string && request.resource.data.subUnit.size() >= 1 && request.resource.data.subUnit.size() <= 20))
+            && (!('stock' in request.resource.data) || (request.resource.data.stock is number && request.resource.data.stock >= 0 && request.resource.data.stock <= 1000000))
+          )
+        );
+      allow update, delete: if false;
+    }
+
     // Mẫu giỏ quà (tên giỏ và các món bên trong). Nhân viên /banhang tạo, sửa, xóa; admin chỉ đọc.
     // Bot không cần đọc: khi bán, web đã tách giỏ thành từng món (mỗi món kèm basket) trong pos_sales.items.
     match /pos_baskets/{basketId} {
