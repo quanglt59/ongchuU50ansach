@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, LoaderCircle } from "lucide-react";
+import { Download, Gift, LoaderCircle } from "lucide-react";
 import { formatVND } from "@/lib/format";
 import { backend } from "@/lib/pos/backend";
 import { shareOrDownloadInvoice } from "@/lib/pos/invoiceImage";
 import { STORE_HOTLINE, STORE_LOGO, STORE_NAME } from "@/lib/pos/storeInfo";
 import { formatDateTime } from "@/lib/pos/time";
 import { STORE_ADDRESS } from "@/lib/store";
-import type { SaleDoc } from "@/lib/pos/types";
+import type { ReceiptLine, SaleDoc } from "@/lib/pos/types";
 
 export function PaidBadge({ paid, cancelled = false, className = "" }: { paid: boolean; cancelled?: boolean; className?: string }) {
   return (
@@ -19,6 +19,31 @@ export function PaidBadge({ paid, cancelled = false, className = "" }: { paid: b
     >
       {cancelled ? "Đã hủy" : paid ? "Đã thanh toán" : "Chưa thanh toán"}
     </span>
+  );
+}
+
+/** Gom các dòng liên tiếp cùng một giỏ quà; hàng lẻ để riêng. */
+function groupLines(lines: ReceiptLine[]): { basket?: ReceiptLine["basket"]; lines: ReceiptLine[] }[] {
+  const out: { basket?: ReceiptLine["basket"]; lines: ReceiptLine[] }[] = [];
+  for (const l of lines) {
+    const last = out[out.length - 1];
+    if (last && (last.basket?.key ?? "") === (l.basket?.key ?? "")) last.lines.push(l);
+    else out.push({ basket: l.basket, lines: [l] });
+  }
+  return out;
+}
+
+function LineItem({ l }: { l: ReceiptLine }) {
+  return (
+    <>
+      <p className="text-[15px] font-bold leading-snug text-brand-800">{l.name}</p>
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="tabular-nums text-brand-500">
+          {l.qtyText} × {formatVND(l.price)}
+        </span>
+        <span className="font-bold tabular-nums text-brand-800">{formatVND(l.amount)}</span>
+      </div>
+    </>
   );
 }
 
@@ -46,17 +71,33 @@ export function InvoicePaper({ doc }: { doc: SaleDoc }) {
       <div className="my-3 border-t-2 border-dashed border-brand-200" />
 
       <ul className="flex flex-col gap-2.5">
-        {doc.lines.map((l, i) => (
-          <li key={i}>
-            <p className="text-[15px] font-bold leading-snug text-brand-800">{l.name}</p>
-            <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="tabular-nums text-brand-500">
-                {l.qtyText} × {formatVND(l.price)}
-              </span>
-              <span className="font-bold tabular-nums text-brand-800">{formatVND(l.amount)}</span>
-            </div>
-          </li>
-        ))}
+        {groupLines(doc.lines).map((g, gi) =>
+          g.basket ? (
+            <li key={gi} className="rounded-xl bg-gold-500/10 p-2.5 ring-1 ring-gold-500/40">
+              <p className="flex items-center gap-1.5 text-[15px] font-extrabold text-brand-800">
+                <Gift size={16} className="shrink-0 text-gold-500" />
+                {g.basket.name}
+              </p>
+              <ul className="mt-1.5 flex flex-col gap-2 pl-1">
+                {g.lines.map((l, i) => (
+                  <li key={i}>
+                    <LineItem l={l} />
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-2 flex items-baseline justify-between border-t border-gold-500/30 pt-1.5 text-sm font-extrabold text-brand-800">
+                <span>Giá giỏ</span>
+                <span className="tabular-nums">{formatVND(g.lines.reduce((s, l) => s + l.amount, 0))}</span>
+              </div>
+            </li>
+          ) : (
+            g.lines.map((l, i) => (
+              <li key={`${gi}-${i}`}>
+                <LineItem l={l} />
+              </li>
+            ))
+          )
+        )}
       </ul>
 
       <div className="my-3 border-t-2 border-dashed border-brand-200" />
@@ -124,7 +165,9 @@ function CancelControl({ doc, onReenter }: { doc: SaleDoc; onReenter?: (doc: Sal
   const [slow, setSlow] = useState(false);
   const [reenterAfter, setReenterAfter] = useState(false);
 
-  const writing = busy || doc.cancelRequested === true;
+  // Bot báo lỗi (cancelError) thì không còn "đang hủy": hiện lỗi và cho thử lại.
+  const failed = doc.cancelRequested === true && !!doc.cancelError;
+  const writing = !failed && (busy || doc.cancelRequested === true);
 
   // "Hủy và nhập lại": chờ bot xác nhận hủy xong rồi mới đưa các món vào giỏ.
   useEffect(() => {
@@ -146,13 +189,15 @@ function CancelControl({ doc, onReenter }: { doc: SaleDoc; onReenter?: (doc: Sal
     setAsking(true);
   }
 
-  async function send(thenReenter = false) {
-    if (reason.trim().length < 2) return;
+  async function send(thenReenter = false, retryReason?: string) {
+    const why = retryReason ?? reason;
+    if (why.trim().length < 2) return;
     setAsking(false);
     setReenterAfter(thenReenter);
     setBusy(true);
     try {
-      await backend.requestCancel(doc.id, reason);
+      await backend.requestCancel(doc.id, why, retryReason !== undefined);
+      setBusy(false);
     } catch (err) {
       console.error("Không gửi được yêu cầu hủy hóa đơn:", err);
       setBusy(false);
@@ -167,6 +212,21 @@ function CancelControl({ doc, onReenter }: { doc: SaleDoc; onReenter?: (doc: Sal
 
   // Giữ component này trong trang cho tới khi bước "nhập lại" chạy xong; hóa đơn đã hủy thì không hiện nút.
   if (doc.cancelled) return null;
+
+  if (failed) {
+    return (
+      <div className="rounded-2xl bg-red-50 p-3.5">
+        <p className="text-sm font-bold text-red-700">Chưa hủy được: {doc.cancelError}</p>
+        <button
+          onClick={() => send(false, doc.cancelReason || "Hủy lại hóa đơn")}
+          className="mt-2.5 h-12 w-full rounded-xl bg-red-600 text-base font-extrabold text-white active:bg-red-700"
+        >
+          Thử hủy lại
+        </button>
+        {error && <p className="mt-2 text-center text-sm font-semibold text-red-700">{error}</p>}
+      </div>
+    );
+  }
 
   if (writing) {
     return (

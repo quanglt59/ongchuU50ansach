@@ -35,6 +35,13 @@ export interface PosToday {
 }
 
 /** Một dòng trong giỏ, lưu trong trình duyệt. Một hàng có thể có 2 dòng (thùng và chai lẻ). */
+/** Một lần bán giỏ quà: id mẫu giỏ, tên giỏ và khóa riêng của lần bán này (hai giỏ cùng mẫu trong một đơn là hai nhóm). */
+export interface BasketRef {
+  id: string;
+  name: string;
+  key: string;
+}
+
 export interface CartLine {
   productId: string;
   /** Tên lúc thêm, chỉ để hiển thị khi hàng không còn trong danh sách. */
@@ -44,6 +51,8 @@ export interface CartLine {
   qty: number;
   /** Giá do người bán sửa, tính theo đơn vị của dòng; null nghĩa là dùng giá mặc định. */
   price: number | null;
+  /** Dòng này thuộc một giỏ quà (không có nghĩa là hàng lẻ). */
+  group?: BasketRef;
 }
 
 export interface CartState {
@@ -75,6 +84,8 @@ export interface SaleItemPayload {
   qty: number;
   unit?: string;
   price: number | null;
+  /** Món này thuộc giỏ quà nào (bot ghi lại vào dòng hóa đơn để gom nhóm). */
+  basket?: BasketRef;
 }
 
 /** Nội dung gửi lên pos_sales (chưa gồm status và createdAt do web thêm lúc ghi). */
@@ -99,6 +110,8 @@ export interface ReceiptLine {
   amount: number;
   /** Mã hàng (bot ghi thêm); có thì "hủy và nhập lại" khớp chính xác, không có thì khớp theo tên. */
   productId?: string;
+  /** Dòng thuộc giỏ quà nào (bot chép từ items[].basket). */
+  basket?: { name: string; key: string };
 }
 
 /** Hóa đơn đã được bot ghi (doc pos_sales có status "done"). */
@@ -122,6 +135,8 @@ export interface SaleDoc {
   /** Đã gửi yêu cầu hủy, đang chờ bot xử lý. */
   cancelRequested?: boolean;
   cancelReason?: string | null;
+  /** Bot không hủy được (ví dụ không tìm thấy lô): lý do tiếng Việt; có thì web cho thử hủy lại. */
+  cancelError?: string | null;
   /** Hóa đơn đã thanh toán lúc bị hủy: cần hoàn tiền cho khách. */
   refunded?: boolean;
 }
@@ -142,4 +157,19 @@ export interface SaleCost {
   cost: number | null;
   /** Cùng thứ tự và cùng tên với lines của hóa đơn. */
   lines: { name: string; cost: number | null }[];
+}
+
+/** Một món trong mẫu giỏ quà. */
+export interface BasketItem {
+  productId: string;
+  name: string;
+  unit: string;
+  qty: number;
+}
+
+/** Mẫu giỏ quà đã lưu (pos_baskets). */
+export interface BasketTemplate {
+  id: string;
+  name: string;
+  items: BasketItem[];
 }

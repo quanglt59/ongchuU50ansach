@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Lock, Receipt, Search, ShoppingCart, WifiOff } from "lucide-react";
+import BasketSheet from "./BasketSheet";
+import BasketTab from "./BasketTab";
 import CartSheet from "./CartSheet";
 import InvoicesSheet from "./InvoicesSheet";
 import PadSheet, { type UnitTab } from "./PadSheet";
@@ -23,7 +25,7 @@ import {
   stepOf,
 } from "@/lib/pos/qty";
 import { owingOf, rangeFor, summarize } from "@/lib/pos/report";
-import type { CartLine, LineView, PosCategory, PosProduct, SaleDoc, SalePayload } from "@/lib/pos/types";
+import type { BasketItem, BasketRef, BasketTemplate, CartLine, LineView, PosCategory, PosProduct, SaleDoc, SalePayload } from "@/lib/pos/types";
 
 const PENDING_KEY = "pos-pending-v1";
 const CUSTOMERS_KEY = "pos-customers-v1";
@@ -47,9 +49,12 @@ type PadTarget =
   | { kind: "qty"; key: string }
   | { kind: "price"; key: string };
 
-const TABS: { id: PosCategory; label: string }[] = [
+type MainTab = PosCategory | "gio";
+
+const TABS: { id: MainTab; label: string }[] = [
   { id: "tuoi", label: "Đồ tươi" },
   { id: "kho", label: "Đồ khô" },
+  { id: "gio", label: "Giỏ quà" },
 ];
 
 // Đọc giờ hiện tại; tách riêng để dùng được trong hàm xử lý sự kiện.
@@ -153,10 +158,12 @@ export default function PosApp({ staffName }: { staffName: string }) {
   const [unpaidSales, setUnpaidSales] = useState<SaleDoc[] | null>(null);
   const [dayKey, setDayKey] = useState(todayKey);
   const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<PosCategory>("tuoi");
+  const [tab, setTab] = useState<MainTab>("tuoi");
   const [pad, setPad] = useState<PadTarget | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; tone: "error" | "ok" } | null>(null);
+  const [baskets, setBaskets] = useState<BasketTemplate[] | null>(null);
+  const [basketEditor, setBasketEditor] = useState<{ basket: BasketTemplate | null } | null>(null);
   const [invoicesOpen, setInvoicesOpen] = useState(false);
   const [sale, setSale] = useState<SaleUi | null>(readPending);
   const [recentCustomers, setRecentCustomers] = useState<string[]>(readCustomers);
@@ -192,6 +199,11 @@ export default function PosApp({ staffName }: { staffName: string }) {
   useEffect(
     () => backend.subscribeTodaySales(setTodaySales, (err) => console.error("Không đọc được hóa đơn hôm nay:", err)),
     [dayKey]
+  );
+
+  useEffect(
+    () => backend.subscribeBaskets(setBaskets, (err) => console.error("Không đọc được giỏ quà (pos_baskets):", err)),
+    []
   );
 
   useEffect(
@@ -328,8 +340,9 @@ export default function PosApp({ staffName }: { staffName: string }) {
     () => ({
       tuoi: sellable.filter((p) => p.category === "tuoi").length,
       kho: sellable.filter((p) => p.category === "kho").length,
+      gio: baskets?.length ?? 0,
     }),
-    [sellable]
+    [sellable, baskets]
   );
   const q = normalizeText(query);
   // Đang tìm kiếm thì tìm trong cả hai mục.
@@ -359,6 +372,7 @@ export default function PosApp({ staffName }: { staffName: string }) {
         qty: roundQty(v.line.qty),
         unit: v.unit,
         price: v.overridden ? v.price : null,
+        ...(v.line.group ? { basket: { id: v.line.group.id, name: v.line.group.name, key: v.line.group.key } } : {}),
       })),
     };
     const clientId = newClientId();
@@ -386,6 +400,60 @@ export default function PosApp({ staffName }: { staffName: string }) {
         ? { phase: "done", doc: sale.receipt }
         : { phase: "error", message: sale.error ?? "Bot không ghi được đơn này." };
 
+  function flash(text: string, tone: "error" | "ok", ms = 4000) {
+    setNotice({ text, tone });
+    setTimeout(() => setNotice(null), ms);
+  }
+
+  // Bán cả giỏ quà: thêm từng món của mẫu vào giỏ thành một nhóm, giá mặc định của từng món.
+  function sellBasket(b: BasketTemplate) {
+    const items: BasketItem[] = [];
+    const missing: string[] = [];
+    for (const it of b.items) {
+      const p = byId.get(it.productId);
+      if (!p || p.stock <= 0 || (it.unit !== p.unit && it.unit !== p.subUnit)) {
+        missing.push(it.name);
+        continue;
+      }
+      items.push({ productId: p.id, name: p.name, unit: it.unit, qty: it.qty });
+    }
+    if (items.length === 0) {
+      flash(`Giỏ "${b.name}" không bán được: các món bên trong đều hết hoặc không còn trong danh sách.`, "error", 7000);
+      return;
+    }
+    cart.addBasket({ id: b.id, name: b.name, key: `${b.id}#${Date.now().toString(36)}` }, items);
+    if (missing.length > 0) flash(`Đã thêm giỏ nhưng thiếu: ${missing.join(", ")} (hết hàng hoặc không còn bán).`, "error", 8000);
+    else flash(`Đã thêm "${b.name}" vào đơn`, "ok", 2500);
+  }
+
+  // Sửa giá cả giỏ: chia lại giá từng món theo tỉ lệ, dồn phần lệch làm tròn vào món lớn nhất.
+  function setBasketTotal(groupKey: string, target: number) {
+    const vs = views.filter((v) => v.line.group?.key === groupKey && v.product);
+    const sum = vs.reduce((a, v) => a + v.amount, 0);
+    if (vs.length === 0 || sum <= 0 || !Number.isFinite(target) || target < 0) return;
+    const k = target / sum;
+    const prices = vs.map((v) => Math.max(0, Math.round(v.price * k)));
+    const amounts = vs.map((v, i) => lineAmount(v.line.qty, prices[i]));
+    const drift = target - amounts.reduce((a, b) => a + b, 0);
+    if (drift !== 0) {
+      let big = 0;
+      amounts.forEach((a, i) => {
+        if (a > amounts[big]) big = i;
+      });
+      prices[big] = Math.max(0, prices[big] + Math.round(drift / vs[big].line.qty));
+    }
+    cart.setPrices(
+      vs.map((v, i) => ({
+        key: lineKey(v.line.productId, v.line.unit, groupKey),
+        price: prices[i] === defaultPrice(v.product!, v.unit) ? null : prices[i],
+      }))
+    );
+  }
+
+  async function saveBasket(b: { id: string | null; name: string; items: BasketItem[] }) {
+    await backend.saveBasket({ id: b.id ?? newClientId(), name: b.name, items: b.items });
+  }
+
   // "Hủy và nhập lại": đưa các món của hóa đơn cũ vào giỏ để sửa rồi chốt thành hóa đơn mới.
   function reenter(doc: SaleDoc) {
     const byName = new Map((products ?? []).map((p) => [normalizeText(p.name), p]));
@@ -398,13 +466,14 @@ export default function PosApp({ staffName }: { staffName: string }) {
         missing.push(l.name);
         continue;
       }
-      const key = lineKey(p.id, l.unit);
-      const exist = lines.find((x) => lineKey(x.productId, x.unit) === key);
+      const group: BasketRef | undefined = l.basket ? { id: l.basket.key.split("#")[0], name: l.basket.name, key: l.basket.key } : undefined;
+      const key = lineKey(p.id, l.unit, group?.key);
+      const exist = lines.find((x) => lineKey(x.productId, x.unit, x.group?.key) === key);
       if (exist) {
         exist.qty = roundQty(exist.qty + l.qty);
         continue;
       }
-      lines.push({ productId: p.id, name: p.name, unit: l.unit, qty: roundQty(l.qty), price: l.price === defaultPrice(p, l.unit) ? null : l.price });
+      lines.push({ productId: p.id, name: p.name, unit: l.unit, qty: roundQty(l.qty), price: l.price === defaultPrice(p, l.unit) ? null : l.price, group });
     }
     cart.load({
       lines,
@@ -417,14 +486,13 @@ export default function PosApp({ staffName }: { staffName: string }) {
     setInvoicesOpen(false);
     setCartOpen(lines.length > 0);
     if (missing.length > 0) {
-      setNotice(`Không tìm thấy trong danh sách hàng: ${missing.join(", ")}. Hãy thêm lại các món này.`);
-      setTimeout(() => setNotice(null), 9000);
+      flash(`Không tìm thấy trong danh sách hàng: ${missing.join(", ")}. Hãy thêm lại các món này.`, "error", 9000);
     }
   }
 
   // ---- Bảng nhập số lượng / giá ----
   const addProduct = pad?.kind === "add" ? byId.get(pad.productId) : undefined;
-  const editLine = pad && pad.kind !== "add" ? cart.lines.find((l) => lineKey(l.productId, l.unit) === pad.key) : undefined;
+  const editLine = pad && pad.kind !== "add" ? cart.lines.find((l) => lineKey(l.productId, l.unit, l.group?.key) === pad.key) : undefined;
   const editProduct = editLine ? byId.get(editLine.productId) : undefined;
   const editDefault = editLine && editProduct ? defaultPrice(editProduct, editLine.unit) : undefined;
 
@@ -506,7 +574,7 @@ export default function PosApp({ staffName }: { staffName: string }) {
           />
         </div>
 
-        <div className="mt-2.5 grid grid-cols-2 gap-1 rounded-2xl bg-brand-900/50 p-1" role="tablist">
+        <div className="mt-2.5 grid grid-cols-3 gap-1 rounded-2xl bg-brand-900/50 p-1" role="tablist">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -516,12 +584,12 @@ export default function PosApp({ staffName }: { staffName: string }) {
                 setTab(t.id);
                 setQuery("");
               }}
-              className={`h-11 rounded-xl text-base font-extrabold transition ${
+              className={`h-11 rounded-xl text-[15px] font-extrabold transition ${
                 !q && tab === t.id ? "bg-cream-50 text-brand-800 shadow" : "text-brand-200 active:bg-brand-700"
               }`}
             >
               {t.label}
-              <span className="ml-1.5 text-xs font-bold opacity-70">{products ? counts[t.id] : ""}</span>
+              <span className="ml-1 text-xs font-bold opacity-70">{products || t.id === "gio" ? counts[t.id] : ""}</span>
             </button>
           ))}
         </div>
@@ -535,7 +603,15 @@ export default function PosApp({ staffName }: { staffName: string }) {
       )}
 
       <main className="flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-[calc(env(safe-area-inset-bottom)+112px)]">
-        {productsError ? (
+        {tab === "gio" && !q ? (
+          <BasketTab
+            baskets={baskets}
+            byId={byId}
+            onSell={sellBasket}
+            onEdit={(b) => setBasketEditor({ basket: b })}
+            onCreate={() => setBasketEditor({ basket: null })}
+          />
+        ) : productsError ? (
           <p className="rounded-2xl bg-red-50 p-4 text-base font-semibold text-red-700">{productsError}</p>
         ) : products === null ? (
           <p className="py-10 text-center text-brand-500">Đang tải hàng hóa...</p>
@@ -623,10 +699,15 @@ export default function PosApp({ staffName }: { staffName: string }) {
           onEditQty={(key) => setPad({ kind: "qty", key })}
           onEditPrice={(key) => setPad({ kind: "price", key })}
           onStep={(key, dir) => {
-            const v = views.find((x) => lineKey(x.line.productId, x.line.unit) === key);
+            const v = views.find((x) => lineKey(x.line.productId, x.line.unit, x.line.group?.key) === key);
             if (!v) return;
             const step = stepOf(v.unit);
             cart.setQty(key, Math.max(step, roundQty(v.line.qty + dir * step)));
+          }}
+          onBasketTotal={setBasketTotal}
+          onRemoveGroup={(groupKey) => {
+            cart.removeGroup(groupKey);
+            if (cart.lines.every((l) => l.group?.key === groupKey)) setCartOpen(false);
           }}
           onRemove={(key) => {
             cart.remove(key);
@@ -715,13 +796,25 @@ export default function PosApp({ staffName }: { staffName: string }) {
 
       {invoicesOpen && <InvoicesSheet onClose={() => setInvoicesOpen(false)} onReenter={reenter} />}
 
+      {basketEditor && (
+        <BasketSheet
+          products={sellable}
+          basket={basketEditor.basket}
+          onSave={saveBasket}
+          onDelete={(id) => backend.deleteBasket(id)}
+          onClose={() => setBasketEditor(null)}
+        />
+      )}
+
       {notice && (
         <div
           role="status"
           onClick={() => setNotice(null)}
-          className="pos-fade fixed inset-x-3 top-[max(env(safe-area-inset-top),12px)] z-[90] rounded-2xl bg-red-600 px-4 py-3 text-sm font-semibold text-white shadow-xl"
+          className={`pos-fade fixed inset-x-3 top-[max(env(safe-area-inset-top),12px)] z-[90] rounded-2xl px-4 py-3 text-sm font-semibold text-white shadow-xl ${
+            notice.tone === "ok" ? "bg-brand-700" : "bg-red-600"
+          }`}
         >
-          {notice}
+          {notice.text}
         </div>
       )}
 

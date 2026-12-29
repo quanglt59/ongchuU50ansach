@@ -1,5 +1,7 @@
 import {
   collection,
+  deleteDoc,
+  deleteField,
   doc,
   getDocFromServer,
   limit,
@@ -18,7 +20,7 @@ import { demoBackend } from "./demo";
 import { formatQty } from "./qty";
 import { startOfTodayMs, toMillis } from "./time";
 import { TODAY_LIMIT, UNPAID_LIMIT } from "./report";
-import type { PosProduct, PosToday, ReceiptLine, SaleDoc, SalePayload, SaleSnapshot } from "./types";
+import type { BasketItem, BasketTemplate, PosProduct, PosToday, ReceiptLine, SaleDoc, SalePayload, SaleSnapshot } from "./types";
 
 type Unsubscribe = () => void;
 
@@ -37,7 +39,11 @@ export interface PosBackend {
   /** Báo "khách đã thanh toán": ghi markPaid=true lên doc, bot sẽ đặt paid=true. */
   markPaid(saleId: string): Promise<void>;
   /** Gửi yêu cầu hủy hóa đơn (kèm lý do): bot hoàn kho, hoàn giá vốn rồi đặt status "cancelled". */
-  requestCancel(saleId: string, reason: string): Promise<void>;
+  requestCancel(saleId: string, reason: string, retry?: boolean): Promise<void>;
+  /** Mẫu giỏ quà (pos_baskets), sắp theo tên. */
+  subscribeBaskets(onData: (b: BasketTemplate[]) => void, onError: (e: unknown) => void): Unsubscribe;
+  saveBasket(b: { id: string; name: string; items: BasketItem[] }): Promise<void>;
+  deleteBasket(id: string): Promise<void>;
 }
 
 const VN_DATE = new Intl.DateTimeFormat("en-CA", {
@@ -84,6 +90,17 @@ function toProduct(docId: string, data: DocumentData): PosProduct {
   };
 }
 
+function toBasket(id: string, data: DocumentData): BasketTemplate {
+  const raw: unknown[] = Array.isArray(data.items) ? data.items : [];
+  const items: BasketItem[] = raw
+    .map((i) => {
+      const it = (i ?? {}) as Record<string, unknown>;
+      return { productId: String(it.productId ?? ""), name: String(it.name ?? ""), unit: String(it.unit ?? ""), qty: Number(it.qty ?? 0) };
+    })
+    .filter((i) => i.productId && i.qty > 0);
+  return { id, name: String(data.name ?? ""), items };
+}
+
 export function toSaleDoc(id: string, data: DocumentData): SaleDoc {
   const rawLines: unknown[] = Array.isArray(data.lines) ? data.lines : [];
   const lines: ReceiptLine[] = rawLines.map((l) => {
@@ -93,6 +110,13 @@ export function toSaleDoc(id: string, data: DocumentData): SaleDoc {
     return {
       name: String(line.name ?? ""),
       productId: line.productId != null && line.productId !== "" ? String(line.productId) : undefined,
+      basket:
+        line.basket && typeof line.basket === "object" && typeof (line.basket as { name?: unknown }).name === "string"
+          ? {
+              name: String((line.basket as { name: string }).name),
+              key: String((line.basket as { key?: unknown }).key ?? (line.basket as { name: string }).name),
+            }
+          : undefined,
       qty,
       unit,
       qtyText: typeof line.qtyText === "string" && line.qtyText ? line.qtyText : formatQty(qty, unit),
@@ -120,6 +144,7 @@ export function toSaleDoc(id: string, data: DocumentData): SaleDoc {
           ? data.cancelRequest.reason
           : null,
     refunded: data.refunded === true,
+    cancelError: typeof data.cancelError === "string" && data.cancelError ? data.cancelError : null,
   };
 }
 
@@ -235,13 +260,43 @@ const firebaseBackend: PosBackend = {
     await updateDoc(doc(db, "pos_sales", saleId), { markPaid: true });
   },
 
-  async requestCancel(saleId, reason) {
+  subscribeBaskets(onData, onError) {
+    return onSnapshot(
+      collection(db, "pos_baskets"),
+      (snap) => {
+        onData(
+          snap.docs
+            .map((d) => toBasket(d.id, d.data()))
+            .filter((b) => b.name && b.items.length > 0)
+            .sort((a, b) => a.name.localeCompare(b.name, "vi"))
+        );
+      },
+      onError
+    );
+  },
+
+  async saveBasket(b) {
+    await setDoc(doc(db, "pos_baskets", b.id), {
+      name: b.name,
+      items: b.items.map((i) => ({ productId: i.productId, name: i.name, unit: i.unit, qty: i.qty })),
+      updatedAt: serverTimestamp(),
+    });
+  },
+
+  async deleteBasket(id) {
+    await deleteDoc(doc(db, "pos_baskets", id));
+  },
+
+  async requestCancel(saleId, reason, retry = false) {
     await updateDoc(doc(db, "pos_sales", saleId), {
       cancelRequest: {
         reason: reason.trim().slice(0, 200),
+        // Bot chỉ nhận yêu cầu có "by" là chuỗi.
         by: (auth.currentUser?.email ?? "nhân viên").slice(0, 80),
         at: serverTimestamp(),
       },
+      // Thử lại sau khi bot báo lỗi: xóa cancelError rồi gửi lại cancelRequest (bot không tự thử lại).
+      ...(retry ? { cancelError: deleteField() } : {}),
     });
   },
 };

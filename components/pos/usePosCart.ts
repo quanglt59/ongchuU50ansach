@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { lineKey, roundQty } from "@/lib/pos/qty";
-import type { CartLine, CartState } from "@/lib/pos/types";
+import type { BasketItem, BasketRef, CartLine, CartState } from "@/lib/pos/types";
 
 // Giỏ được giữ trong localStorage để không mất khi mạng yếu hoặc lỡ tải lại trang.
 const KEY = "pos-cart-v1";
@@ -17,7 +17,12 @@ function isLine(x: unknown): x is CartLine {
     typeof l.unit === "string" &&
     typeof l.qty === "number" &&
     l.qty > 0 &&
-    (l.price === null || typeof l.price === "number")
+    (l.price === null || typeof l.price === "number") &&
+    (l.group === undefined ||
+      (!!l.group &&
+        typeof (l.group as Record<string, unknown>).key === "string" &&
+        typeof (l.group as Record<string, unknown>).name === "string" &&
+        typeof (l.group as Record<string, unknown>).id === "string"))
   );
 }
 
@@ -39,7 +44,7 @@ function read(): CartState {
   }
 }
 
-const sameLine = (l: CartLine, key: string) => lineKey(l.productId, l.unit) === key;
+const sameLine = (l: CartLine, key: string) => lineKey(l.productId, l.unit, l.group?.key) === key;
 
 /**
  * Mỗi dòng giỏ được nhận diện bằng lineKey (mã hàng + đơn vị của dòng) vì một hàng đóng thùng
@@ -67,6 +72,31 @@ export function usePosCart() {
     });
   }, []);
 
+  // Thêm cả một giỏ quà: mỗi món thành một dòng thuộc nhóm của giỏ, giá mặc định của từng món.
+  const addBasket = useCallback((group: BasketRef, items: BasketItem[]) => {
+    setState((s) => ({
+      ...s,
+      lines: [
+        ...s.lines,
+        ...items.map((it): CartLine => ({ productId: it.productId, name: it.name, unit: it.unit, qty: roundQty(it.qty), price: null, group })),
+      ],
+    }));
+  }, []);
+
+  const removeGroup = useCallback((groupKey: string) => {
+    setState((s) => ({ ...s, lines: s.lines.filter((l) => l.group?.key !== groupKey) }));
+  }, []);
+
+  const setPrices = useCallback((updates: { key: string; price: number | null }[]) => {
+    setState((s) => ({
+      ...s,
+      lines: s.lines.map((l) => {
+        const u = updates.find((x) => sameLine(l, x.key));
+        return u ? { ...l, price: u.price } : l;
+      }),
+    }));
+  }, []);
+
   const setQty = useCallback((key: string, qty: number) => {
     setState((s) => ({ ...s, lines: s.lines.map((l) => (sameLine(l, key) ? { ...l, qty: roundQty(qty) } : l)) }));
   }, []);
@@ -88,5 +118,5 @@ export function usePosCart() {
   // Thay toàn bộ giỏ (dùng khi "hủy và nhập lại" một hóa đơn).
   const load = useCallback((next: CartState) => setState(next), []);
 
-  return { ...state, add, setQty, setPrice, remove, setCustomer, setPhone, setPaid, setDebt, clear, load };
+  return { ...state, add, addBasket, removeGroup, setPrices, setQty, setPrice, remove, setCustomer, setPhone, setPaid, setDebt, clear, load };
 }

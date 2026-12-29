@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { Gift, Minus, Plus, Trash2 } from "lucide-react";
 import Sheet from "./Sheet";
 import { formatVND } from "@/lib/format";
 import { formatQty, lineKey } from "@/lib/pos/qty";
-import type { LineView } from "@/lib/pos/types";
+import type { BasketRef, LineView } from "@/lib/pos/types";
 
 interface Props {
   views: LineView[];
@@ -22,6 +22,9 @@ interface Props {
   onEditPrice: (key: string) => void;
   onStep: (key: string, direction: 1 | -1) => void;
   onRemove: (key: string) => void;
+  /** Sửa giá cả giỏ quà: web chia lại giá từng món cho khớp. */
+  onBasketTotal: (groupKey: string, total: number) => void;
+  onRemoveGroup: (groupKey: string) => void;
   onClear: () => void;
   onCustomer: (value: string) => void;
   onPhone: (value: string) => void;
@@ -33,8 +36,21 @@ interface Props {
 export default function CartSheet(props: Props) {
   const { views, total, customer, paid, debt, hint } = props;
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmGroup, setConfirmGroup] = useState<string | null>(null);
+  const [basketEdit, setBasketEdit] = useState<{ key: string; name: string; text: string } | null>(null);
+
+  // Gom các dòng theo giỏ quà; hàng lẻ nằm chung một nhóm không tên.
+  const sections: { group?: BasketRef; views: LineView[] }[] = [];
+  for (const v of views) {
+    const g = v.line.group;
+    const found = sections.find((s) => (g ? s.group?.key === g.key : !s.group));
+    if (found) found.views.push(v);
+    else sections.push({ group: g, views: [v] });
+  }
+  const keyOf = (v: LineView) => lineKey(v.line.productId, v.line.unit, v.line.group?.key);
 
   return (
+    <>
     <Sheet onClose={props.onClose} className="h-[94dvh]">
       <div className="flex shrink-0 items-center justify-between px-4 pb-2">
         <h2 className="text-2xl font-extrabold text-brand-800">
@@ -58,13 +74,65 @@ export default function CartSheet(props: Props) {
 
       <div className="flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
         <ul className="flex flex-col gap-2.5">
-          {views.map((v) => (
-            <li key={lineKey(v.line.productId, v.line.unit)}>
-              <SwipeRow onDelete={() => props.onRemove(lineKey(v.line.productId, v.line.unit))}>
-                <CartLineRow view={v} {...props} />
-              </SwipeRow>
-            </li>
-          ))}
+          {sections.map((sec) =>
+            sec.group ? (
+              <li key={`g-${sec.group.key}`} className="rounded-2xl bg-cream-50 p-2 ring-2 ring-gold-500/60">
+                <div className="flex items-center justify-between gap-2 px-2 pb-2 pt-1">
+                  <p className="flex min-w-0 items-center gap-2 text-base font-extrabold text-brand-800">
+                    <Gift size={20} className="shrink-0 text-gold-500" />
+                    <span className="truncate">{sec.group.name}</span>
+                  </p>
+                  <button
+                    onClick={() => {
+                      const k = sec.group!.key;
+                      if (confirmGroup === k) {
+                        setConfirmGroup(null);
+                        props.onRemoveGroup(k);
+                      } else {
+                        setConfirmGroup(k);
+                        setTimeout(() => setConfirmGroup((c) => (c === k ? null : c)), 3000);
+                      }
+                    }}
+                    className={`h-9 shrink-0 rounded-full px-3 text-sm font-bold transition ${
+                      confirmGroup === sec.group.key ? "bg-red-600 text-white" : "text-red-600 active:bg-red-50"
+                    }`}
+                  >
+                    {confirmGroup === sec.group.key ? "Chạm lần nữa" : "Xóa giỏ"}
+                  </button>
+                </div>
+                <ul className="flex flex-col gap-2">
+                  {sec.views.map((v) => (
+                    <li key={keyOf(v)}>
+                      <SwipeRow onDelete={() => props.onRemove(keyOf(v))}>
+                        <CartLineRow view={v} {...props} />
+                      </SwipeRow>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex items-center justify-between gap-2 px-2 pb-1">
+                  <span className="text-sm font-semibold text-brand-600">Giá cả giỏ</span>
+                  <button
+                    onClick={() => {
+                      const total = sec.views.reduce((a, v) => a + v.amount, 0);
+                      setBasketEdit({ key: sec.group!.key, name: sec.group!.name, text: String(total) });
+                    }}
+                    className="h-11 rounded-full border border-gold-500 bg-white px-4 text-base font-extrabold tabular-nums text-brand-800 active:scale-95"
+                  >
+                    {formatVND(sec.views.reduce((a, v) => a + v.amount, 0))}
+                    <span className="ml-1.5 text-xs font-semibold text-brand-500">· sửa</span>
+                  </button>
+                </div>
+              </li>
+            ) : (
+              sec.views.map((v) => (
+                <li key={keyOf(v)}>
+                  <SwipeRow onDelete={() => props.onRemove(keyOf(v))}>
+                    <CartLineRow view={v} {...props} />
+                  </SwipeRow>
+                </li>
+              ))
+            )
+          )}
         </ul>
         <p className="mt-2 px-1 text-center text-xs text-brand-400">Vuốt món sang trái để xóa</p>
 
@@ -130,11 +198,43 @@ export default function CartSheet(props: Props) {
         </button>
       </div>
     </Sheet>
+
+    {basketEdit && (
+      <div className="pos-fade fixed inset-0 z-[80] flex items-center justify-center bg-black/50 px-6" role="alertdialog" aria-modal="true">
+        <div className="w-full max-w-sm rounded-3xl bg-cream-50 p-5 shadow-2xl">
+          <h3 className="text-xl font-extrabold text-brand-800">Giá cả giỏ</h3>
+          <p className="mt-1 text-sm text-brand-600">{basketEdit.name}. Giá từng món sẽ được chia lại cho khớp, bạn vẫn sửa được giá từng món sau đó.</p>
+          <input
+            value={basketEdit.text}
+            onChange={(e) => setBasketEdit({ ...basketEdit, text: e.target.value.replace(/\D/g, "").slice(0, 10) })}
+            inputMode="numeric"
+            autoFocus
+            className="mt-3 h-14 w-full rounded-xl border border-brand-200 bg-white px-3 text-right text-2xl font-extrabold tabular-nums outline-none focus:border-brand-500"
+          />
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <button onClick={() => setBasketEdit(null)} className="h-14 rounded-2xl bg-brand-100 text-lg font-extrabold text-brand-800 active:bg-brand-200">
+              Hủy
+            </button>
+            <button
+              disabled={basketEdit.text === ""}
+              onClick={() => {
+                props.onBasketTotal(basketEdit.key, Number(basketEdit.text));
+                setBasketEdit(null);
+              }}
+              className="h-14 rounded-2xl bg-brand-700 text-lg font-extrabold text-cream-50 disabled:opacity-40 active:bg-brand-800"
+            >
+              Dùng giá này
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
 
 function CartLineRow({ view: v, ...p }: { view: LineView } & Props) {
-  const id = lineKey(v.line.productId, v.line.unit);
+  const id = lineKey(v.line.productId, v.line.unit, v.line.group?.key);
   return (
     <div className="bg-white px-3.5 py-3">
       <div className="flex items-start justify-between gap-3">
@@ -175,7 +275,7 @@ function CartLineRow({ view: v, ...p }: { view: LineView } & Props) {
           }`}
         >
           {formatVND(v.price)}/{v.unit}
-          {v.overridden && <span className="ml-1 text-xs font-semibold">· đã sửa</span>}
+          {v.overridden && !v.line.group && <span className="ml-1 text-xs font-semibold">· đã sửa</span>}
         </button>
       </div>
 

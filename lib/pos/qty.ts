@@ -80,8 +80,8 @@ export function defaultPrice(product: PosProduct, unit: string): number {
   return product.price;
 }
 
-export function lineKey(productId: string, unit: string): string {
-  return `${productId}|${unit}`;
+export function lineKey(productId: string, unit: string, group?: string): string {
+  return group ? `${productId}|${unit}|${group}` : `${productId}|${unit}`;
 }
 
 /** Bước của nút +/- trong giỏ. */

@@ -185,15 +185,18 @@ function AdminCancel({ doc, onRequested }: { doc: SaleDoc; onRequested: () => vo
       </p>
     );
   }
-  if (doc.cancelRequested) {
+  if (doc.cancelRequested && !doc.cancelError) {
     return <p className="mt-3 rounded-2xl bg-red-50 p-3 text-center text-sm font-semibold text-red-700">Đã gửi yêu cầu hủy, bot đang xử lý...</p>;
   }
+
+  // Bot báo lỗi khi hủy: hiện lỗi và cho thử lại với lý do cũ.
+  const retry = !!doc.cancelError;
 
   async function send() {
     setBusy(true);
     setError(null);
     try {
-      await requestCancelSale(doc.id, reason);
+      await requestCancelSale(doc.id, retry ? doc.cancelReason || "Hủy lại hóa đơn" : reason, retry);
       setAsking(false);
       onRequested();
     } catch (err) {
@@ -206,7 +209,19 @@ function AdminCancel({ doc, onRequested }: { doc: SaleDoc; onRequested: () => vo
 
   return (
     <div className="mt-3">
-      {!asking ? (
+      {retry ? (
+        <div className="rounded-2xl bg-red-50 p-3.5">
+          <p className="text-sm font-bold text-red-700">Chưa hủy được: {doc.cancelError}</p>
+          {error && <p className="mt-1 text-sm font-semibold text-red-700">{error}</p>}
+          <button
+            onClick={send}
+            disabled={busy}
+            className="mt-2.5 h-10 w-full rounded-lg bg-red-600 text-sm font-bold text-white disabled:opacity-40"
+          >
+            {busy ? "Đang gửi..." : "Thử hủy lại"}
+          </button>
+        </div>
+      ) : !asking ? (
         <button
           onClick={() => setAsking(true)}
           className="flex h-11 w-full items-center justify-center rounded-xl border-2 border-red-200 bg-white text-sm font-bold text-red-600"

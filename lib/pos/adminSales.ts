@@ -1,6 +1,6 @@
 // Chỉ dùng trong /admin: đọc hóa đơn cửa hàng theo khoảng thời gian (rules cho admin đọc pos_sales).
 import { collection, documentId, getDocs, limit, orderBy, query, Timestamp, where, type DocumentData } from "firebase/firestore";
-import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
+import { deleteField, doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { toSaleDoc } from "./backend";
 import { UNPAID_LIMIT } from "./report";
@@ -59,12 +59,13 @@ export async function fetchCosts(ids: string[]): Promise<Map<string, SaleCost>> 
 }
 
 /** Admin gửi yêu cầu hủy hóa đơn (bot sẽ hoàn kho, hoàn giá vốn rồi đặt status "cancelled"). */
-export async function requestCancelSale(saleId: string, reason: string): Promise<void> {
+export async function requestCancelSale(saleId: string, reason: string, retry = false): Promise<void> {
   await updateDoc(doc(db, "pos_sales", saleId), {
     cancelRequest: {
       reason: reason.trim().slice(0, 200),
       by: (auth.currentUser?.email ?? "admin").slice(0, 80),
       at: serverTimestamp(),
     },
+    ...(retry ? { cancelError: deleteField() } : {}),
   });
 }

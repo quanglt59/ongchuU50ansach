@@ -125,17 +125,43 @@ export async function renderInvoiceBlob(doc: SaleDoc): Promise<Blob> {
     y += 4;
     dashed();
 
+    let openBasket: string | null = null;
+    let basketSum = 0;
+    const closeBasket = () => {
+      if (openBasket === null) return;
+      y += 26;
+      text("Giá giỏ", PAD, 15, 800, INK);
+      text(formatVND(basketSum), W - PAD, 17, 800, INK, "right");
+      y += 6;
+      openBasket = null;
+      basketSum = 0;
+    };
     for (const l of doc.lines) {
+      const key = l.basket?.key ?? null;
+      if (key !== openBasket) {
+        closeBasket();
+        if (l.basket) {
+          ctx.font = font(800, 17);
+          for (const nl of wrap(ctx, l.basket.name, inner)) {
+            y += 26;
+            text(nl, PAD, 17, 800, INK);
+          }
+          openBasket = key;
+        }
+      }
+      if (l.basket) basketSum += l.amount;
+      const ind = l.basket ? 16 : 0; // món trong giỏ quà thụt vào một chút
       ctx.font = font(700, 17);
-      for (const nl of wrap(ctx, l.name, inner)) {
+      for (const nl of wrap(ctx, l.name, inner - ind)) {
         y += 24;
-        text(nl, PAD, 17, 700, INK);
+        text(nl, PAD + ind, 17, 700, INK);
       }
       y += 24;
-      text(`${l.qtyText} × ${formatVND(l.price)}`, PAD, 15, 500, MUTED);
+      text(`${l.qtyText} × ${formatVND(l.price)}`, PAD + ind, 15, 500, MUTED);
       text(formatVND(l.amount), W - PAD, 17, 700, INK, "right");
       y += 6;
     }
+    closeBasket();
     dashed();
 
     y += 40;

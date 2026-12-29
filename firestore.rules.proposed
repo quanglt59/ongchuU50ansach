@@ -65,6 +65,22 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Mẫu giỏ quà (tên giỏ và các món bên trong). Nhân viên /banhang tạo, sửa, xóa; admin chỉ đọc.
+    // Bot không cần đọc: khi bán, web đã tách giỏ thành từng món (mỗi món kèm basket) trong pos_sales.items.
+    match /pos_baskets/{basketId} {
+      allow read: if isPosStaff() || isAdmin();
+      allow create, update: if isPosStaff()
+        && basketId.size() >= 8 && basketId.size() <= 64
+        && request.resource.data.keys().hasOnly(['name', 'items', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['name', 'items', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 80
+        && request.resource.data.items is list
+        && request.resource.data.items.size() >= 1 && request.resource.data.items.size() <= 40
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isPosStaff();
+    }
+
     // Yêu cầu hủy hóa đơn do web gửi: cancelRequest = { reason, by, at }.
     function validCancelRequest() {
       return request.resource.data.cancelRequest is map
@@ -123,6 +139,16 @@ service cloud.firestore {
         && resource.data.createdAt is timestamp
         && request.time < resource.data.createdAt + duration.value(30, 'm')
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelRequest'])
+        && validCancelRequest();
+
+      // Thử hủy lại sau khi bot báo lỗi (cancelError): xóa cancelError và gửi lại cancelRequest (bot không tự thử lại).
+      // Nhân viên vẫn bị giới hạn 30 phút kể từ lúc chốt; admin thì không.
+      allow update: if (isAdmin()
+          || (isPosStaff() && resource.data.createdAt is timestamp && request.time < resource.data.createdAt + duration.value(30, 'm')))
+        && resource.data.status == 'done'
+        && ('cancelError' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cancelRequest', 'cancelError'])
+        && !('cancelError' in request.resource.data)
         && validCancelRequest();
 
       // Admin hủy hóa đơn bất cứ lúc nào (kể cả đã thanh toán), kèm lý do.

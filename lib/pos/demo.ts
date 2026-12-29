@@ -3,7 +3,7 @@
 import type { PosBackend } from "./backend";
 import { defaultPrice, formatNum, formatQty, lineAmount } from "./qty";
 import { startOfTodayMs } from "./time";
-import type { PosProduct, PosToday, ReceiptLine, SaleDoc, SalePayload, SaleSnapshot } from "./types";
+import type { BasketItem, BasketTemplate, PosProduct, PosToday, ReceiptLine, SaleDoc, SalePayload, SaleSnapshot } from "./types";
 
 const p = (
   id: string,
@@ -104,6 +104,20 @@ let today: PosToday = { dateKey: null, orders: 3, revenue: 1_530_000, unpaidOrde
 const todayListeners = new Set<(t: PosToday | null) => void>();
 const productListeners = new Set<(list: PosProduct[]) => void>();
 const listListeners = new Set<(list: SaleDoc[]) => void>();
+let baskets: BasketTemplate[] = [
+  {
+    id: "demo-gio-1",
+    name: "Giỏ quà Tết Đồng Xanh",
+    items: [
+      { productId: "mat-ong", name: "Mật ong rừng nguyên chất", unit: "lít", qty: 1 },
+      { productId: "nam-huong", name: "Nấm hương khô", unit: "kg", qty: 0.3 },
+      { productId: "moc-nhi", name: "Mộc nhĩ rừng", unit: "kg", qty: 0.2 },
+      { productId: "ruou-ngo", name: "Rượu ngô Bắc Hà", unit: "chai", qty: 1 },
+    ],
+  },
+];
+const basketListeners = new Set<(b: BasketTemplate[]) => void>();
+const emitBaskets = () => basketListeners.forEach((cb) => cb(baskets.map((b) => ({ ...b, items: [...b.items] }))));
 const sales = new Map<string, SaleSnapshot>();
 const saleListeners = new Map<string, Set<(s: SaleSnapshot) => void>>();
 
@@ -135,7 +149,15 @@ function processSale(id: string, payload: SalePayload) {
     }
     const unit = item.unit ?? product.unit;
     const price = item.price ?? defaultPrice(product, unit);
-    lines.push({ name: product.name, qty: item.qty, unit, qtyText: formatQty(item.qty, unit), price, amount: lineAmount(item.qty, price) });
+    lines.push({
+      name: product.name,
+      qty: item.qty,
+      unit,
+      qtyText: formatQty(item.qty, unit),
+      price,
+      amount: lineAmount(item.qty, price),
+      ...(item.basket ? { basket: { name: item.basket.name, key: item.basket.key } } : {}),
+    });
   }
   const total = lines.reduce((sum, l) => sum + l.amount, 0);
   const doc: SaleDoc = {
@@ -241,13 +263,43 @@ export const demoBackend: PosBackend = {
     }, 1800);
   },
 
-  async requestCancel(saleId, reason) {
+  subscribeBaskets(onData) {
+    basketListeners.add(onData);
+    const t = setTimeout(() => onData(baskets.map((b) => ({ ...b, items: [...b.items] }))), 300);
+    return () => {
+      clearTimeout(t);
+      basketListeners.delete(onData);
+    };
+  },
+
+  async saveBasket(b) {
+    const next: BasketTemplate = { id: b.id, name: b.name, items: b.items.map((i: BasketItem) => ({ ...i })) };
+    baskets = baskets.some((x) => x.id === b.id) ? baskets.map((x) => (x.id === b.id ? next : x)) : [...baskets, next];
+    emitBaskets();
+  },
+
+  async deleteBasket(id) {
+    baskets = baskets.filter((x) => x.id !== id);
+    emitBaskets();
+  },
+
+  async requestCancel(saleId, reason, retry) {
     const doc = salesList.find((s) => s.id === saleId);
     if (!doc || doc.cancelled) return;
     doc.cancelRequested = true;
     doc.cancelReason = reason;
+    if (retry) doc.cancelError = null;
     emitList();
     emitSale(saleId, { exists: true, acked: true, status: "done", receipt: { ...doc } });
+    // Chỉ để thử giao diện: lý do có chữ "lỗi" thì bot báo không hủy được ở lần đầu.
+    if (!retry && reason.toLowerCase().includes("lỗi")) {
+      setTimeout(() => {
+        doc.cancelError = "Không tìm thấy lô hàng để hoàn kho.";
+        emitList();
+        emitSale(saleId, { exists: true, acked: true, status: "done", receipt: { ...doc } });
+      }, 1500);
+      return;
+    }
     // Bot hủy sau một lúc: hoàn kho, đặt status "cancelled".
     setTimeout(() => {
       doc.cancelled = true;
